@@ -214,7 +214,7 @@ fn open_repository(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn open_documentation(app: AppHandle) -> Result<(), String> {
     app.opener()
-        .open_url("https://heartreadr.anjzhou.dev", None::<&str>)
+        .open_url("https://heartreadr.anjiezhou.dev", None::<&str>)
         .map_err(|err| err.to_string())
 }
 

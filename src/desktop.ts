@@ -14,7 +14,7 @@ export type Overlay = RegionName & { box: Box; uncertain?: boolean; color?: stri
 export type Preset = "lenient" | "standard" | "strict";
 export const ocrModel = { id: "paddle-medium", name: "PP-OCRv6 Medium" } as const;
 export const repositoryUrl = "https://github.com/azhou2003/heart-readr";
-export const documentationUrl = "https://heartreadr.anjzhou.dev";
+export const documentationUrl = "https://heartreadr.anjiezhou.dev";
 
 export type Settings = {
   path: string; regions: (RegionName & { box: Box; referenceTime: number | null })[];
