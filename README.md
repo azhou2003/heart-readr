@@ -24,7 +24,7 @@ npm run tauri dev
 
 The desktop app uses PP-OCRv6 Medium. It downloads its detector and recognizer on the first OCR run if they are missing from the local PaddleX cache. Subsequent launches load the cached files without downloading them again, and each open app session reuses one loaded model across runs and resumes. `HEARTREADR_PADDLE_PYTHON` can point to a different interpreter.
 
-The launch verification targets are macOS 15 on Apple silicon, Windows 10 22H2 (build 19045) on x64, and Windows 11 25H2 on x64. See [QA.md](QA.md) for what has been verified.
+The launch verification targets are macOS 15 on Apple silicon, Windows 10 22H2 (build 19045) on x64, and Windows 11 25H2 on x64.
 
 ## Use HeartReadr
 
@@ -46,7 +46,3 @@ npm run build
 .venv/paddle/bin/python -m unittest discover -s worker
 cargo check --manifest-path src-tauri/Cargo.toml
 ```
-
-See [requirements-design.md](requirements-design.md) for the desktop requirements and [design-prototypes/index.html](design-prototypes/index.html) for the approved design reference.
-
-See [QA.md](QA.md) for the desktop test and benchmark procedure.

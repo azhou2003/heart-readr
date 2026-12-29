@@ -13,7 +13,7 @@ else:
 
 DESKTOP_MODEL = "paddle-medium"
 
-# CPU confidence scales differ substantially between engines. See QA.md.
+# CPU confidence scales differ substantially between engines.
 CUTOFF = {
     "easyocr": {"lenient": .55, "standard": .75, "strict": .93},
     "paddle-small": {"lenient": .93, "standard": .9999, "strict": .99995},
