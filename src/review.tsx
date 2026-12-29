@@ -110,12 +110,12 @@ export function JobReview({ job, onChange, mode, onMode, onError, onNotice }: {
       {mode === "export" ? <Panel title={pending.length ? "Export locked" : "Ready to export"}
         subtitle={pending.length ? "Resolve every flagged reading before exporting." : "Choose the CSV format that fits your workflow."}>
         {[false, true].map(detailed => <div className="export-row" key={String(detailed)}>
-          <span className="file-tile">{pending.length ? <Lock /> : <Download />}</span>
           <div><strong>{detailed ? "Detailed CSV" : "Basic CSV"}</strong>
             <small>{detailed ? "One row per timestamp and region, with confidence and review status"
               : names.size === 1 ? "Timestamp and value_per_frame" : "One row per timestamp and one column per named region"}</small></div>
-          <button className="button secondary" disabled={!!pending.length || busy} onClick={() => exportResults(detailed)}>
-            Save {detailed ? "detailed" : "basic"} CSV
+          <button className="button secondary" aria-label={`Save ${detailed ? "detailed" : "basic"} CSV`}
+            disabled={!!pending.length || busy} onClick={() => exportResults(detailed)}>
+            {pending.length ? <Lock aria-hidden="true" /> : <Download aria-hidden="true" />}
           </button>
         </div>)}
       </Panel> : current ? <Evidence key={`${rowKey(current)}:${current.status}:${current.value}`} job={job} row={current}
