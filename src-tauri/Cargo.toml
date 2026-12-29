@@ -3,6 +3,9 @@ name = "heartreadr"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+packaged = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
