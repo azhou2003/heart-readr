@@ -1,0 +1,71 @@
+import csv
+import tempfile
+import unittest
+from pathlib import Path
+
+from worker.jobs import Job, fingerprint, history, import_csv, validate_names
+
+
+def row(region, value, status="accepted"):
+    return {"region": region, "value": value, "candidate": value, "status": status, "confidence": None,
+            "reason": "No reading" if status == "pending" else None, "box": None, "trackingUncertain": False}
+
+
+class JobTests(unittest.TestCase):
+    def test_checkpoints_are_atomic_and_do_not_publish_partial_work(self):
+        with tempfile.TemporaryDirectory() as directory:
+            meta = {"kind": "video", "path": "/recording.mov", "total": 3,
+                    "regions": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]}
+            with Job.create(directory, meta) as job:
+                job_id = job.id
+                job.append(0, "0", [row("a", "8"), row("b", None, "pending")], b"evidence")
+                job.checkpoint(1, {"tracking": {"b": {"box": [0, 0, 2, 2]}}})
+                job.append(1, "0.4", [row("a", "8"), row("b", "3")], None)
+            self.assertEqual(history(directory)[0]["savedSamples"], 1)
+            with Job(directory, job_id) as job:
+                self.assertEqual(job.meta()[3]["tracking"]["b"]["box"], [0, 0, 2, 2])
+                job.append(1, "0.4", [row("a", "8"), row("b", "3")], None)
+                job.checkpoint(2, {}, complete=True)
+            with Job(directory, job_id) as job:
+                self.assertEqual([item["sample"] for item in job.load()["rows"]], [0, 0, 1, 1])
+                self.assertEqual(job.frame(0), "ZXZpZGVuY2U=")
+
+    def test_review_is_durable_and_basic_and_detailed_csv_keep_unreadable_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            meta = {"kind": "video", "path": "/recording.mov", "total": 1,
+                    "regions": [{"id": "a", "name": "Pulse"}, {"id": "b", "name": "Temperature, °C"}]}
+            basic, detailed = Path(directory) / "basic.csv", Path(directory) / "detailed.csv"
+            with Job.create(directory, meta) as job:
+                job_id = job.id
+                job.append(0, "0.1001", [row("a", "81"), row("b", None, "pending")], b"frame")
+                job.checkpoint(1, {}, complete=True)
+                with self.assertRaisesRegex(ValueError, "Resolve"):
+                    job.export(basic, detailed=False)
+                self.assertFalse(basic.exists())
+                job.review(0, "b", None)
+                job.review(0, "a", "-12.5")
+            with Job(directory, job_id) as job:
+                self.assertEqual([entry["status"] for entry in job.load()["rows"]], ["corrected", "unreadable"])
+                job.export(basic, detailed=False)
+                job.export(detailed, detailed=True)
+            self.assertEqual(basic.read_text(), 'time_stamp_in_sec,Pulse,"Temperature, °C"\n0.1001,-12.5,\n')
+            with detailed.open() as source:
+                self.assertEqual(list(csv.reader(source))[-1], ["0.1001", "Temperature, °C", "", "", "unreadable"])
+            imported = import_csv(directory, str(detailed))
+            self.assertEqual([entry["value"] for entry in imported["rows"]], ["-12.5", None])
+
+    def test_single_region_legacy_csv_and_source_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            original, copied, exported = (Path(directory) / name for name in ("a.csv", "b.csv", "out.csv"))
+            original.write_text("time_stamp_in_sec,value_per_frame\n0,42\n0.2,\n")
+            copied.write_bytes(original.read_bytes())
+            self.assertEqual(fingerprint(original), fingerprint(copied))
+            copied.write_bytes(copied.read_bytes() + b"\n")
+            self.assertNotEqual(fingerprint(original), fingerprint(copied))
+            imported = import_csv(directory, str(original))
+            with Job(directory, imported["id"]) as job:
+                job.export(exported, detailed=False)
+            self.assertEqual(original.read_bytes(), exported.read_bytes())
+            for names in (["", "Pulse"], ["Pulse", " pulse "], ["time_stamp_in_sec"]):
+                with self.assertRaises(ValueError):
+                    validate_names(names)
