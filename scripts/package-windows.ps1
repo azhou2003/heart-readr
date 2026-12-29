@@ -12,7 +12,8 @@ if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne "X64
 
 $repo = (Resolve-Path "$PSScriptRoot/..").Path
 $output = (New-Item -Path $OutputDirectory -ItemType Directory -Force).FullName
-$stage = (New-Item -Path (Join-Path $output ".windows-package-$([Guid]::NewGuid())") -ItemType Directory).FullName
+# NSIS still needs source paths below its Windows path-length limit.
+$stage = (New-Item -Path (Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())) -ItemType Directory).FullName
 Push-Location $repo
 try {
     $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
