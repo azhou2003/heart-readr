@@ -30,7 +30,7 @@ def moving_display(output):
     encode(output / "changed.mp4", rate=2, frames=frames)
 
 
-def rotated_vfr(output):
+def rotated_vfr(path, encoder="libx264"):
     frames = []
     for index, pts in enumerate([0, 1, 5, 12, 23, 36, 47]):
         portrait = Image.new("RGB", (180, 320), "#151719")
@@ -38,7 +38,7 @@ def rotated_vfr(output):
             ImageDraw.Draw(portrait).text((51, 110), "123" if index < 3 else "456",
                                          font=ImageFont.load_default(size=43), fill="white")
         frames.append((pts, portrait.transpose(Image.Transpose.ROTATE_270)))
-    encode(output / "portrait-vfr.mov", rate=30, frames=frames, rotation=90)
+    encode(path, rate=30, frames=frames, rotation=90, encoder=encoder)
 
 
 def numeric_cases(output):
@@ -75,5 +75,7 @@ if __name__ == "__main__":
     output = parser.parse_args().output
     output.mkdir(parents=True, exist_ok=False)
     moving_display(output)
-    rotated_vfr(output)
+    rotated_vfr(output / "portrait-vfr.mov")
+    rotated_vfr(output / "portrait-vfr-hevc.mp4", encoder="libx265")
+    rotated_vfr(output / "portrait-vfr-hevc.mov", encoder="libx265")
     numeric_cases(output)

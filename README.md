@@ -1,6 +1,6 @@
 # HeartReadr
 
-HeartReadr extracts numeric readings from one or more displays in video formats.
+HeartReadr extracts numeric readings from one or more displays in local MP4 or MOV recordings encoded with H.264 or HEVC (H.265).
 
 ## OCR models evaluated
 

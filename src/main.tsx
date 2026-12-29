@@ -403,7 +403,7 @@ function App() {
             <div className="inspector-head"><span className="eyebrow">{setup ? "Inspector" : "Processing"}</span>
               {video && <span className={`tag${pause ? " warn" : ""}`}>{setup ? "Draft" : pause ? "Paused" : "Running"}</span>}
             </div>
-            {!video ? <Panel title="Choose a video" subtitle={native ? "Open a local H.264 video in MP4 or MOV format to begin." : "Open the Tauri window to use local video and OCR."} />
+            {!video ? <Panel title="Choose a video" subtitle={native ? "Open a local MP4 or MOV video encoded with H.264 or HEVC (H.265)." : "Open the Tauri window to use local video and OCR."} />
               : setup ? <>
                 <div className="inspector-tabs">
                   <button className={screen === "regions" ? "active" : ""} onClick={() => setScreen("regions")}>Regions</button>
