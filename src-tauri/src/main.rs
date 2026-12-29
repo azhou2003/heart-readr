@@ -2,7 +2,6 @@
 
 use serde_json::{json, Value};
 use std::{
-    ffi::OsString,
     path::PathBuf,
     process::Stdio,
     sync::{
@@ -33,6 +32,9 @@ struct PreviewPlayback {
 }
 
 fn job_root(app: &AppHandle) -> Result<PathBuf, String> {
+    if cfg!(feature = "packaged") {
+        return Ok(installation_root()?.join("History"));
+    }
     if let Some(dir) = std::env::var_os("HEARTREADR_DATA_DIR") {
         return Ok(PathBuf::from(dir).join("jobs"));
     }
@@ -49,6 +51,24 @@ fn project_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
+fn installation_root() -> Result<PathBuf, String> {
+    let executable = std::env::current_exe().map_err(|err| err.to_string())?;
+    #[cfg(target_os = "macos")]
+    if let Some(bundle) = executable
+        .ancestors()
+        .find(|path| path.extension().is_some_and(|ext| ext == "app"))
+    {
+        return bundle
+            .parent()
+            .map(PathBuf::from)
+            .ok_or_else(|| "Could not find the installation folder.".into());
+    }
+    executable
+        .parent()
+        .map(PathBuf::from)
+        .ok_or_else(|| "Could not find the installation folder.".into())
+}
+
 struct Worker {
     child: Child,
     input: Arc<Mutex<ChildStdin>>,
@@ -57,19 +77,45 @@ struct Worker {
 
 impl Worker {
     fn spawn(persistent: bool) -> Result<Self, String> {
-        let root = project_root();
-        let python: OsString = std::env::var_os("HEARTREADR_PADDLE_PYTHON").unwrap_or_else(|| {
-            root.join(".venv/paddle")
-                .join(if cfg!(windows) {
-                    "Scripts/python.exe"
-                } else {
-                    "bin/python"
-                })
-                .into_os_string()
-        });
-        let mut command = Command::new(python);
+        let mut command = if cfg!(feature = "packaged") {
+            let root = installation_root()?;
+            let runtime = if cfg!(target_os = "macos") {
+                std::env::current_exe()
+                    .map_err(|err| err.to_string())?
+                    .parent()
+                    .and_then(std::path::Path::parent)
+                    .ok_or("Could not find the app bundle contents.")?
+                    .join("Resources/Runtime")
+            } else {
+                root.join("Runtime")
+            };
+            let python = if cfg!(windows) {
+                runtime.join("python/python.exe")
+            } else {
+                runtime.join("python/bin/python3")
+            };
+            let mut command = Command::new(python);
+            command
+                .args(["-E", "-s", "-B", "-X", "utf8"])
+                .arg(runtime.join("worker/main.py"))
+                .env("PADDLE_PDX_CACHE_HOME", root.join("Models"));
+            command
+        } else {
+            let root = project_root();
+            let python = std::env::var_os("HEARTREADR_PADDLE_PYTHON")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    root.join(".venv/paddle").join(if cfg!(windows) {
+                        "Scripts/python.exe"
+                    } else {
+                        "bin/python"
+                    })
+                });
+            let mut command = Command::new(python);
+            command.arg(root.join("worker/main.py"));
+            command
+        };
         command
-            .arg(root.join("worker/main.py"))
             .env("PYTHONUTF8", "1")
             .env("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
             .stdin(Stdio::piped())
@@ -81,7 +127,11 @@ impl Worker {
         #[cfg(windows)]
         command.creation_flags(0x08000000); // CREATE_NO_WINDOW
         let mut child = command.spawn().map_err(|err| {
-            format!("Could not start the Python worker. Set up .venv/paddle or set HEARTREADR_PADDLE_PYTHON: {err}")
+            if cfg!(feature = "packaged") {
+                format!("Could not start the bundled Python worker. Reinstall the HeartReadr folder: {err}")
+            } else {
+                format!("Could not start the Python worker. Set up .venv/paddle or set HEARTREADR_PADDLE_PYTHON: {err}")
+            }
         })?;
         let stdin = child.stdin.take().ok_or("Missing worker input pipe.")?;
         let stdout = child.stdout.take().ok_or("Missing worker output pipe.")?;
@@ -162,8 +212,17 @@ fn open_repository(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn open_documentation(app: AppHandle) -> Result<(), String> {
+    app.opener()
+        .open_url("https://heartreadr.anjzhou.dev", None::<&str>)
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
 fn open_app_folder(app: AppHandle) -> Result<(), String> {
-    let folder = if cfg!(debug_assertions) {
+    let folder = if cfg!(feature = "packaged") {
+        installation_root()?
+    } else if cfg!(debug_assertions) {
         project_root()
             .canonicalize()
             .map_err(|err| err.to_string())?
@@ -179,10 +238,7 @@ fn open_app_folder(app: AppHandle) -> Result<(), String> {
                 .reveal_item_in_dir(bundle)
                 .map_err(|err| err.to_string());
         }
-        executable
-            .parent()
-            .ok_or("Could not find the application folder.")?
-            .to_path_buf()
+        installation_root()?
     };
     app.opener()
         .open_path(folder.to_string_lossy(), None::<&str>)
@@ -357,6 +413,7 @@ fn main() {
         .manage(Mutex::new(PreviewPlayback::default()))
         .invoke_handler(tauri::generate_handler![
             open_repository,
+            open_documentation,
             open_app_folder,
             inspect_video,
             preview_frame,

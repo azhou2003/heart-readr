@@ -1,0 +1,55 @@
+name: Windows installer
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-package.yml'
+      - 'scripts/package-windows.ps1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: "True"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build per-user x64 setup
+        run: ./scripts/package-windows.ps1
+      - name: Install and smoke-test bundled Python
+        run: |
+          $setup = (Get-Item dist-release/*-windows-x64-setup.exe).FullName
+          $installed = Join-Path $env:RUNNER_TEMP "HeartReadr Install"
+          $installer = Start-Process -FilePath $setup -ArgumentList "/S /D=$installed" -Wait -PassThru
+          if ($installer.ExitCode -ne 0 -or -not (Test-Path "$installed/heartreadr.exe")) {
+              throw "HeartReadr setup failed (exit $($installer.ExitCode))."
+          }
+          $python = Join-Path $installed "Runtime/python/python.exe"
+          $worker = Join-Path $installed "Runtime/worker/main.py"
+          $env:PADDLE_PDX_CACHE_HOME = Join-Path $installed Models
+          $history = Join-Path $installed History
+          $request = @{ action = "history"; root = $history } | ConvertTo-Json -Compress
+          $response = $request | & $python -E -s -B -X utf8 $worker | ConvertFrom-Json
+          if ($null -ne $response.error -or $null -eq $response.result) {
+              throw "The installed worker failed: $($response.error)"
+          }
+          & $python -E -s -B -X utf8 -m worker.qa_smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: heartreadr-windows-x64-setup
+          path: dist-release/*-windows-x64-setup.exe
+          if-no-files-found: error

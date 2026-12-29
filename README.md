@@ -44,3 +44,7 @@ npm run build
 .venv/paddle/bin/python -m unittest discover -s worker
 cargo check --manifest-path src-tauri/Cargo.toml
 ```
+
+To package an Apple silicon DMG after `npm ci`, run `bash scripts/package-macos.sh`. The image is written to `dist-release/`. Set `APPLE_SIGNING_IDENTITY` to a Developer ID Application identity and `HEARTREADR_NOTARY_PROFILE` to its `notarytool` Keychain profile for a signed, notarized build; otherwise the script produces an ad hoc build for local testing.
+
+On Windows x64, run `./scripts/package-windows.ps1` with PowerShell 7 after `npm ci`. The **Windows installer** GitHub Actions workflow also builds and smoke-tests the setup. Set `HEARTREADR_WINDOWS_SIGN_COMMAND` to a [Tauri signing command](https://v2.tauri.app/distribute/sign/windows/) for signed builds.

@@ -2,8 +2,8 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import { ArrowLeft, BookOpen, BoxSelect, Download, FileVideo, FolderOpen, Github, History, Pencil, Play, Plus, ScanLine, SlidersHorizontal, Trash2, Video as VideoIcon } from "lucide-react";
 import { BlankFrame, Preview, SourcePreview } from "./Preview";
-import { chooseVideo, deleteJob, importCsv, inspectVideo, listJobs, loadJob, native, ocrModel, openAppFolder,
-  openRepository, processVideo, repositoryUrl, respondToRun, seek, type Frame, type ImportProgress, type Job, type JobSummary, type Preset, type Progress,
+import { chooseVideo, deleteJob, documentationUrl, importCsv, inspectVideo, listJobs, loadJob, native, ocrModel, openAppFolder,
+  openDocumentation, openRepository, processVideo, repositoryUrl, respondToRun, seek, type Frame, type ImportProgress, type Job, type JobSummary, type Preset, type Progress,
   type Region, type Settings, type Video } from "./desktop";
 import { JobReview } from "./review";
 import { Panel } from "./Panel";
@@ -303,7 +303,11 @@ function App() {
             title="Open GitHub repository" aria-label="Open GitHub repository"><Github /></a>}
         <button className="icon-button" title="Open application folder" aria-label="Open application folder" disabled={!native}
           onClick={() => void openAppFolder().catch(issue => setError(String(issue)))}><FolderOpen /></button>
-        <button className="icon-button" title="Documentation coming soon" aria-label="Documentation coming soon" aria-disabled="true"><BookOpen /></button>
+        {native
+          ? <button className="icon-button" title="Open documentation" aria-label="Open documentation"
+            onClick={() => void openDocumentation().catch(issue => setError(String(issue)))}><BookOpen /></button>
+          : <a className="icon-button" href={documentationUrl} target="_blank" rel="noopener noreferrer"
+            title="Open documentation" aria-label="Open documentation"><BookOpen /></a>}
       </nav>
     </div></header>
     <main className="workspace">
