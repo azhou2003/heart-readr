@@ -7,6 +7,7 @@ export type Video = {
   path: string; name: string; fps: number; variable: boolean; duration: number;
   lastTime: number; frames: number; first: Frame;
 };
+export type ImportProgress = { stage: "scan" | "preview"; fraction: number | null };
 export type RegionName = { id: string; name: string };
 export type Region = RegionName & { box: Box; referenceTime: number };
 export type Overlay = RegionName & { box: Box; uncertain?: boolean; color?: string };
@@ -46,12 +47,34 @@ export async function chooseVideo(defaultPath?: string, resume = false) {
     filters: resume ? undefined : [{ name: "Video", extensions: ["mp4", "mov"] }] });
 }
 
-export async function inspectVideo(path: string): Promise<Video> {
-  return { ...(await invoke<Omit<Video, "path">>("inspect_video", { path })), path };
+export async function inspectVideo(path: string, onUpdate: (update: ImportProgress) => void): Promise<Video> {
+  const onProgress = new Channel<ImportProgress>();
+  onProgress.onmessage = onUpdate;
+  try {
+    return { ...(await invoke<Omit<Video, "path">>("inspect_video", { path, onProgress })), path };
+  } finally {
+    onProgress.onmessage = () => {};
+  }
 }
 
 export function seek(path: string, time: number) {
   return invoke<Frame>("preview_frame", { path, time });
+}
+
+export function previewThumbnails(path: string, times: number[]) {
+  return invoke<string[]>("preview_thumbnails", { path, times });
+}
+
+let playbackRequest = 0;
+
+export function playPreview(path: string, time: number, onUpdate: (frame: Frame | null) => void) {
+  const requestId = ++playbackRequest;
+  const onFrame = new Channel<Frame | null>();
+  onFrame.onmessage = onUpdate;
+  return {
+    finished: invoke<void>("play_preview", { path, time, requestId, onFrame }),
+    stop: () => invoke<void>("stop_preview", { requestId }),
+  };
 }
 
 export function processVideo(request: Settings | { id: string; path: string }, onUpdate: (update: Progress) => void) {

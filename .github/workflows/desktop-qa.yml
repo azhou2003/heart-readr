@@ -1,0 +1,41 @@
+name: Desktop QA
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows Server x64 is a CI build/worker check. Client Windows 10 and 11 need desktop QA.
+        runner: [windows-2025, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: "True"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: worker/requirements-paddle.txt
+      - run: npm ci
+      - run: npm test
+      - run: python -m pip install -r worker/requirements-paddle.txt
+      - run: python -m unittest discover -s worker
+      - run: python -m worker.qa_smoke
+      - run: npm run tauri build -- --no-bundle

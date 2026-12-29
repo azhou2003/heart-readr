@@ -5,11 +5,12 @@ import unittest
 from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import av
 from PIL import Image
 
-from worker.main import inspect, preview, timeline
+from worker.main import inspect, play_preview, preview, thumbnails, timeline
 
 
 def encode(path, rate=30, frames=None, rotation=0):
@@ -57,6 +58,29 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual((frame["width"], frame["height"]), (180, 320))
             rotated = Image.open(io.BytesIO(base64.b64decode(frame["image"])))
             self.assertGreater(rotated.getpixel((10, 300))[0], 220)
+
+            images = thumbnails(str(path), [0, info["lastTime"]])
+            for image in images:
+                thumbnail = Image.open(io.BytesIO(base64.b64decode(image)))
+                self.assertEqual(thumbnail.size, (61, 108))
+
+            frames = []
+            with patch("worker.main.sleep"):
+                play_preview(str(path), 1 / 30, frames.append)
+            self.assertEqual([frame["time"] for frame in frames], [1 / 30, 3 / 30, 7 / 30])
+            self.assertTrue(all((frame["width"], frame["height"]) == (180, 320) for frame in frames))
+
+    def test_import_progress_is_measured_from_the_video_scan(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "numeric.mp4"
+            encode(path)
+            updates = []
+            with patch("worker.main.monotonic", side_effect=range(30)):
+                info = inspect(str(path), updates.append)
+            self.assertEqual(info["frames"], 8)
+            self.assertEqual(updates[0], {"stage": "scan", "fraction": None})
+            self.assertIn({"stage": "scan", "fraction": 0.5}, updates)
+            self.assertEqual(updates[-1], {"stage": "preview", "fraction": None})
 
     def test_missing_and_duplicate_source_pts_are_errors(self):
         stream = SimpleNamespace(time_base=Fraction(1, 30))

@@ -16,6 +16,7 @@ from time import time
 
 NUMBER = re.compile(r"-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)")
 STAMP = "time_stamp_in_sec"
+BASIC_SINGLE = [STAMP, "value_per_frame"]
 DETAILED = [STAMP, "region", "reading", "ocr_confidence", "review_status"]
 FINAL = {"accepted", "confirmed", "corrected", "unreadable"}
 
@@ -164,9 +165,7 @@ class Job:
                                              dir=destination.parent, delete=False) as output:
                 temporary = Path(output.name)
                 writer = csv.writer(output, lineterminator="\n")
-                writer.writerow(DETAILED if detailed else [STAMP, *(
-                    ["value_per_frame"] if len(names) == 1 else names.values()
-                )])
+                writer.writerow(DETAILED if detailed else BASIC_SINGLE if len(names) == 1 else [STAMP, *names.values()])
                 for stamp, data in self.db.execute("SELECT stamp, readings FROM samples ORDER BY sample"):
                     readings = json.loads(data)
                     if any(row["status"] not in FINAL for row in readings):
@@ -199,6 +198,7 @@ def import_csv(root, path):
     if not data or not header or header[0] != STAMP:
         raise ValueError(f"Choose a HeartReadr CSV with a {STAMP} column and at least one reading.")
     detailed = header == DETAILED
+    single_region = header == BASIC_SINGLE
     if any(len(row) != len(header) for row in data):
         raise ValueError("CSV rows must have the same number of fields as the header.")
     names = list(dict.fromkeys(row[1] for row in data)) if detailed else header[1:]
@@ -217,10 +217,14 @@ def import_csv(root, path):
         readings = by_stamp.setdefault(stamp, {})
         fields = [(row[1], row[2])] if detailed else zip(names, row[1:])
         for name, value in fields:
-            if name in readings or value and not NUMBER.fullmatch(value):
+            if single_region and value == "nan":
+                value = ""
+            invalid = bool(value) and not NUMBER.fullmatch(value)
+            needs_review = single_region and invalid and re.fullmatch(r"[0-9.,]+", value)
+            if name in readings or invalid and not needs_review:
                 raise ValueError("CSV contains a duplicate or invalid reading.")
             confidence = None
-            status = "accepted" if value else "unreadable"
+            status = "pending" if needs_review else "accepted" if value else "unreadable"
             if detailed:
                 confidence = float(row[3]) if row[3] else None
                 if confidence is not None and not 0 <= confidence <= 1:
@@ -230,7 +234,8 @@ def import_csv(root, path):
                     raise ValueError("CSV contains an invalid review status.")
             readings[name] = {
                 "region": ids[name], "candidate": value or None, "confidence": confidence,
-                "reason": None, "value": value or None, "status": status, "box": None,
+                "reason": "Ambiguous reading in CSV" if needs_review else None,
+                "value": None if needs_review else value or None, "status": status, "box": None,
                 "trackingUncertain": False,
             }
     if any(len(readings) != len(names) for readings in by_stamp.values()):

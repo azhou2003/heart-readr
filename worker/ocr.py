@@ -13,7 +13,7 @@ else:
 
 DESKTOP_MODEL = "paddle-medium"
 
-# CPU confidence scales differ substantially between engines. See QA.md.
+# CPU confidence scales differ substantially between engines.
 CUTOFF = {
     "easyocr": {"lenient": .55, "standard": .75, "strict": .93},
     "paddle-small": {"lenient": .93, "standard": .9999, "strict": .99995},
@@ -38,6 +38,8 @@ def create_reader(model):
         text_detection_model_name=f"PP-OCRv6_{tier}_det",
         text_recognition_model_name=f"PP-OCRv6_{tier}_rec",
         use_doc_orientation_classify=False, use_doc_unwarping=False, use_textline_orientation=False,
+        # The Windows Paddle wheel's oneDNN executor cannot run PP-OCRv6's PIR array attributes.
+        enable_mkldnn=os.name != "nt",
         device="cpu", cpu_threads=threads, text_rec_score_thresh=0,
     )
 

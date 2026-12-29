@@ -1,6 +1,22 @@
-# HeartReadrApp
+# HeartReadr
 
-HeartReadr reads numeric displays in local video recordings. The desktop overhaul uses React and Tauri for the workspace and a Python worker for video decoding and OCR.
+## Tech stack
+
+- **Desktop:** React, TypeScript, and Vite in a Tauri 2 shell written in Rust
+- **Video and tracking:** Python, PyAV (FFmpeg), and OpenCV
+- **OCR and storage:** PaddleOCR and PaddlePaddle for recognition; SQLite for local jobs, checkpoints, and review edits
+
+## Application summary
+
+HeartReadr extracts numeric readings from one or more displays in local H.264 MP4 or MOV recordings. It can track moving displays, save and resume a run, and flag uncertain readings for review before CSV export. Video and results stay on the device.
+
+## OCR models evaluated
+
+HeartReadr uses **PP-OCRv6 Medium**. On 120 labeled readings from one recording, Medium read **96** exactly, compared with **83** for PP-OCRv6 Small and **80** for EasyOCR. Medium gave the best accuracy at a comparable manual-review workload in that benchmark. Small and EasyOCR are available for offline benchmarking. The app caches Medium’s model files after the first download and reuses the loaded model within a session.
+
+## Download
+
+Prebuilt setups will be posted under [GitHub Releases](https://github.com/azhou2003/heart-readr/releases): a `.dmg` for macOS on Apple silicon and an installer for Windows x64. No setup has been published yet.
 
 ## Desktop development
 
@@ -22,21 +38,7 @@ npm ci
 npm run tauri dev
 ```
 
-The desktop app uses PP-OCRv6 Medium. It downloads its detector and recognizer on the first OCR run if they are missing from the local PaddleX cache. Subsequent launches load the cached files without downloading them again, and each open app session reuses one loaded model across runs and resumes. `HEARTREADR_PADDLE_PYTHON` can point to a different interpreter.
-
-## Use HeartReadr
-
-Open an H.264 MP4 or MOV, scrub to a clear frame, and draw a box around each numeric display. Give each region a distinct name. The **Sampling** tab sets the rate, review preset, and elapsed-time checkpoint interval. OCR starts at the first frame and samples all regions together.
-
-Use **Save and stop** to checkpoint the current run. In **History**, open that job and choose the original source or an unchanged copy. History stores readings, review edits, and evidence frames in the app’s local data directory; it does not copy the video. Existing completed results from earlier OCR models remain available. Unfinished jobs made with a different model need a new run.
-
-Review flagged readings against their saved frames and confirm, correct, or mark each one unreadable before exporting. Basic CSV retains the legacy headers for a single region. Detailed CSV includes the region, OCR confidence, and review status. Use **History → Import CSV** to edit an existing HeartReadr export.
-
-For camera shake or small shifts, enable **Track moving displays** in Sampling. Draw the region on a clear reference frame with visible detail around the numbers. After acquisition, processing pauses when a streak of at least three samples with no detected text spans five seconds of video. Scrub to a clear frame, redraw the region, and resume the same run.
-
-The live UI is also available at `http://127.0.0.1:1420` while the dev server is running; use the Tauri window for native dialogs and OCR.
-
-The header links to GitHub and opens the app folder. A development run opens the checkout; an unbundled build opens the executable’s folder. On macOS, a bundled build reveals its `.app` in Finder. The documentation icon is a placeholder.
+Set `HEARTREADR_PADDLE_PYTHON` to use a different Python interpreter. The live UI is available at `http://127.0.0.1:1420` while the dev server is running; use the Tauri window for native dialogs and OCR.
 
 ```sh
 npm test
@@ -44,7 +46,3 @@ npm run build
 .venv/paddle/bin/python -m unittest discover -s worker
 cargo check --manifest-path src-tauri/Cargo.toml
 ```
-
-See [requirements-design.md](requirements-design.md) for the desktop requirements and [design-prototypes/index.html](design-prototypes/index.html) for the approved design reference. The legacy Tkinter app remains in `OcrServiceEasy.py` with its own `requirements.txt` and [legacy installer](https://drive.google.com/drive/folders/1DcG1OHNRtgf9WoJ81JPklWD_KcysZx24?usp=drive_link).
-
-See [QA.md](QA.md) for the desktop test and benchmark procedure.

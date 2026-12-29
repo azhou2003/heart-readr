@@ -1,6 +1,6 @@
-import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
-import { Camera, SkipBack, Video as VideoIcon } from "lucide-react";
-import type { Frame, Overlay, Video } from "./desktop";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { Camera, Pause, Play, SkipBack, Video as VideoIcon } from "lucide-react";
+import { playPreview, previewThumbnails, type Frame, type Overlay, type Video } from "./desktop";
 import { clock, makeBox, sourcePoint, type Box, type Point } from "./video";
 
 type PreviewProps = {
@@ -74,33 +74,101 @@ export function Preview({ frame, box, name = "", uncertain, overlays = [], drawi
 }
 
 export function SourcePreview({
-  video, frame, position, seeking, onSeek, timelineNote, ...preview
+  video, frame, position, seeking, onSeek, onPlaybackFrame, onError, busy, timelineNote, ...preview
 }: Omit<PreviewProps, "frame"> & {
   video: Video; frame: Frame; position: number; seeking: boolean; onSeek: (time: number) => void;
+  onPlaybackFrame: (frame: Frame) => void; onError: (message: string) => void; busy: boolean;
   timelineNote?: string;
 }) {
+  const [playing, setPlaying] = useState(false);
+  const playback = useRef<ReturnType<typeof playPreview> | null>(null);
+  const [thumbnails, setThumbnails] = useState<{ video: Video; images: string[] } | null>(null);
+
+  useEffect(() => {
+    if (!video.lastTime) return;
+    let active = true;
+    previewThumbnails(video.path, [0.25, 0.5, 0.75, 1].map(fraction => fraction * video.lastTime))
+      .then(images => { if (active) setThumbnails({ video, images }); }, () => {});
+    return () => { active = false; };
+  }, [video]);
+
+  useEffect(() => () => {
+    const current = playback.current;
+    playback.current = null;
+    void current?.stop().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (busy || preview.drawing) pause();
+  }, [busy, preview.drawing]);
+
+  function pause() {
+    const current = playback.current;
+    if (!current) return;
+    playback.current = null;
+    setPlaying(false);
+    void current.stop().catch(issue => onError(String(issue)));
+  }
+
+  function jump(time: number) {
+    pause();
+    onSeek(time);
+  }
+
+  function togglePlayback() {
+    if (playback.current) {
+      pause();
+      return;
+    }
+    const start = frame.time >= video.lastTime ? 0 : frame.time;
+    const run = playPreview(video.path, start, next => {
+      if (playback.current !== run) return;
+      if (next) onPlaybackFrame(next);
+      else {
+        playback.current = null;
+        setPlaying(false);
+      }
+    });
+    playback.current = run;
+    setPlaying(true);
+    void run.finished.catch(issue => {
+      if (playback.current === run) {
+        playback.current = null;
+        setPlaying(false);
+        onError(String(issue));
+      }
+    });
+  }
+
   return <>
     <section className="studio-player" aria-label="Source preview">
       <div className="deck-caption"><span><VideoIcon /> Source preview</span>
         {seeking ? <span role="status">Loading frame…</span> : <span>{clock(frame.time)}</span>}</div>
-      <Preview frame={frame} {...preview} drawing={preview.drawing && !seeking} />
+      <Preview frame={frame} {...preview} drawing={preview.drawing && !seeking && !playing} />
       <div className="transport mono">
-        <button className="icon-button" aria-label="First frame" onClick={() => onSeek(0)}><SkipBack /></button>
+        <button className="icon-button" aria-label="First frame" disabled={busy} onClick={() => jump(0)}><SkipBack /></button>
+        <button className="icon-button" aria-label={playing ? "Pause preview" : "Play preview"}
+          disabled={busy || seeking || preview.drawing || !video.lastTime}
+          onClick={togglePlayback}>{playing ? <Pause /> : <Play />}</button>
         <span>{clock(position)}</span>
         <input type="range" min="0" max={video.lastTime} step="any" value={position}
-          aria-label="Scrub source video" aria-valuetext={clock(position)} disabled={!video.lastTime}
-          onChange={event => onSeek(event.currentTarget.valueAsNumber)} />
+          aria-label="Scrub source video" aria-valuetext={clock(position)} disabled={busy || !video.lastTime}
+          onChange={event => jump(event.currentTarget.valueAsNumber)} />
         <span>{clock(video.duration)}</span>
       </div>
     </section>
     <section className="clip-strip" aria-label="Source timeline">
       <div className="deck-caption"><span>Source timeline</span>{timelineNote && <span>{timelineNote}</span>}</div>
       <div className="timeline-jumps">
-        {[0, .25, .5, .75, 1].map(fraction => (
-          <button className="button secondary mono" key={fraction} onClick={() => onSeek(video.lastTime * fraction)}>
-            {clock(video.lastTime * fraction)}
-          </button>
-        ))}
+        {(video.lastTime ? [0, 0.25, 0.5, 0.75, 1] : [0]).map((fraction, index) => {
+          const target = video.lastTime * fraction;
+          const image = index === 0 ? video.first.image : thumbnails?.video === video ? thumbnails.images[index - 1] : undefined;
+          return <button className="button secondary mono" key={fraction} disabled={busy}
+            aria-label={`Seek to ${clock(target)}`} onClick={() => jump(target)}>
+            <span className="timeline-thumbnail">{image && <img src={`data:image/jpeg;base64,${image}`} alt="" />}</span>
+            <span>{clock(target)}</span>
+          </button>;
+        })}
       </div>
     </section>
   </>;

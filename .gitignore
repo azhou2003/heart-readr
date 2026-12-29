@@ -1,12 +1,9 @@
-csvs/
-plots/
-input_video/
-envHeart/
-build/
 dist/
-OcrServiceEasy.spec
 .venv/
 __pycache__/
 node_modules/
 src-tauri/target/
 src-tauri/gen/
+/requirements-design.md
+/QA.md
+/design-prototypes/
