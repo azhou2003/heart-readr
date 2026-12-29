@@ -12,12 +12,12 @@ from .main import inspect, run
 from .qa_fixtures import rotated_vfr
 
 
-def smoke_test():
+def smoke_test(encoder, extension):
     with TemporaryDirectory(prefix="heartreadr-") as directory:
         workspace = Path(directory)
-        rotated_vfr(workspace)
-        source = workspace / "portrait-vfr.mov"
-        renamed = workspace / "Renamed clip.mov"
+        source = workspace / f"portrait-vfr.{extension}"
+        rotated_vfr(source, encoder=encoder)
+        renamed = workspace / f"Renamed clip.{extension}"
         copyfile(source, renamed)
         video = inspect(str(source))
         assert video["variable"] and video["frames"] == 7
@@ -49,8 +49,9 @@ def smoke_test():
         assert len(rows) == 7 and rows[2][1] == ""
         for row, timestamp in zip(rows, [0, 1, 5, 12, 23, 36, 47]):
             assert math.isclose(float(row[0]), timestamp / 30, abs_tol=1e-9)
-        print("Real OCR, checkpoint/resume, review, and CSV export passed.")
+        print(f"Real OCR, checkpoint/resume, review, and CSV export passed for {encoder} in {extension}.")
 
 
 if __name__ == "__main__":
-    smoke_test()
+    for encoder, extension in [("libx264", "mov"), ("libx265", "mp4"), ("libx265", "mov")]:
+        smoke_test(encoder, extension)

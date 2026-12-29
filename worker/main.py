@@ -49,8 +49,9 @@ def open_video(path):
         if not video.streams.video:
             raise ValueError("This file does not contain a video track.")
         stream = video.streams.video[0]
-        if stream.codec_context.name != "h264":
-            raise ValueError(f"This video uses {stream.codec_context.name}. Choose an H.264 recording.")
+        codec = stream.codec_context.name
+        if codec not in {"h264", "hevc"}:
+            raise ValueError(f"This video uses {codec}. Choose a recording encoded with H.264 or HEVC (H.265).")
         if not stream.time_base:
             raise ValueError(TIMESTAMP_ERROR)
         yield video, stream
