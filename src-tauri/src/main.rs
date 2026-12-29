@@ -15,7 +15,7 @@ use tauri_plugin_opener::OpenerExt;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
     process::{Child, ChildStdin, ChildStdout, Command},
-    sync::Mutex,
+    sync::{oneshot, Mutex},
 };
 
 #[derive(Default)]
@@ -24,6 +24,12 @@ struct RunControl {
     token: u64,
     paused_at: Option<(u64, String)>,
     stopping: bool,
+}
+
+#[derive(Default)]
+struct PreviewPlayback {
+    request_id: u64,
+    stop: Option<oneshot::Sender<()>>,
 }
 
 fn job_root(app: &AppHandle) -> Result<PathBuf, String> {
@@ -89,7 +95,8 @@ impl Worker {
     async fn request(
         &mut self,
         request: Value,
-        progress: Option<(&Channel<Value>, &Mutex<RunControl>)>,
+        on_progress: Option<&Channel<Value>>,
+        control: Option<&Mutex<RunControl>>,
     ) -> Result<Value, String> {
         send(&self.input, request).await?;
         while let Some(line) = self
@@ -101,10 +108,12 @@ impl Worker {
             let message: Value = serde_json::from_str(&line)
                 .map_err(|err| format!("Invalid response from the Python worker: {err}"))?;
             if let Some(update) = message.get("progress") {
-                if let Some((channel, control)) = progress {
+                if let Some(control) = control {
                     control.lock().await.paused_at = update["pause"]["sample"]
                         .as_u64()
                         .zip(update["pause"]["region"].as_str().map(str::to_owned));
+                }
+                if let Some(channel) = on_progress {
                     channel
                         .send(update.clone())
                         .map_err(|err| err.to_string())?;
@@ -135,9 +144,9 @@ fn worker_result(mut message: Value) -> Result<Value, String> {
     }
 }
 
-async fn worker(request: Value) -> Result<Value, String> {
+async fn worker(request: Value, on_progress: Option<&Channel<Value>>) -> Result<Value, String> {
     let mut worker = Worker::spawn(false)?;
-    let result = worker_result(worker.request(request, None).await?);
+    let result = worker_result(worker.request(request, on_progress, None).await?);
     let status = worker.child.wait().await.map_err(|err| err.to_string())?;
     if !status.success() && result.is_ok() {
         return Err(format!("The Python worker exited unexpectedly: {status}"));
@@ -181,13 +190,73 @@ fn open_app_folder(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn inspect_video(path: String) -> Result<Value, String> {
-    worker(json!({"action": "inspect", "path": path})).await
+async fn inspect_video(path: String, on_progress: Channel<Value>) -> Result<Value, String> {
+    worker(
+        json!({"action": "inspect", "path": path}),
+        Some(&on_progress),
+    )
+    .await
 }
 
 #[tauri::command]
 async fn preview_frame(path: String, time: f64) -> Result<Value, String> {
-    worker(json!({"action": "preview", "path": path, "time": time})).await
+    worker(
+        json!({"action": "preview", "path": path, "time": time}),
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn preview_thumbnails(path: String, times: Vec<f64>) -> Result<Value, String> {
+    worker(
+        json!({"action": "thumbnails", "path": path, "times": times}),
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn play_preview(
+    path: String,
+    time: f64,
+    request_id: u64,
+    on_frame: Channel<Value>,
+    playback: State<'_, Mutex<PreviewPlayback>>,
+) -> Result<(), String> {
+    let (stop, stopped) = oneshot::channel();
+    {
+        let mut playback = playback.lock().await;
+        if request_id <= playback.request_id {
+            return Ok(());
+        }
+        *playback = PreviewPlayback {
+            request_id,
+            stop: Some(stop),
+        };
+    }
+    tokio::select! {
+        result = worker(json!({"action": "play_preview", "path": path, "time": time}), Some(&on_frame)) => {
+            result?;
+            on_frame.send(Value::Null).map_err(|err| err.to_string())
+        }
+        _ = stopped => Ok(()),
+    }
+}
+
+#[tauri::command]
+async fn stop_preview(
+    request_id: u64,
+    playback: State<'_, Mutex<PreviewPlayback>>,
+) -> Result<(), String> {
+    let mut playback = playback.lock().await;
+    if request_id >= playback.request_id {
+        playback.request_id = request_id;
+        if let Some(stop) = playback.stop.take() {
+            let _ = stop.send(());
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -222,7 +291,7 @@ async fn run_ocr(
         ..RunControl::default()
     };
     let result = worker
-        .request(request, Some((&on_progress, &control)))
+        .request(request, Some(&on_progress), Some(&control))
         .await;
     *control.lock().await = RunControl::default();
     if result.is_ok() {
@@ -276,7 +345,7 @@ async fn jobs(mut request: Value, app: AppHandle) -> Result<Value, String> {
         return Err("Unknown job action.".into());
     }
     request["root"] = json!(job_root(&app)?);
-    worker(request).await
+    worker(request, None).await
 }
 
 fn main() {
@@ -285,11 +354,15 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .manage(Mutex::new(None::<Worker>))
         .manage(Mutex::new(RunControl::default()))
+        .manage(Mutex::new(PreviewPlayback::default()))
         .invoke_handler(tauri::generate_handler![
             open_repository,
             open_app_folder,
             inspect_video,
             preview_frame,
+            preview_thumbnails,
+            play_preview,
+            stop_preview,
             run_ocr,
             correct_region,
             jobs

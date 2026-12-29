@@ -24,9 +24,11 @@ npm run tauri dev
 
 The desktop app uses PP-OCRv6 Medium. It downloads its detector and recognizer on the first OCR run if they are missing from the local PaddleX cache. Subsequent launches load the cached files without downloading them again, and each open app session reuses one loaded model across runs and resumes. `HEARTREADR_PADDLE_PYTHON` can point to a different interpreter.
 
+The launch verification targets are macOS 15 on Apple silicon, Windows 10 22H2 (build 19045) on x64, and Windows 11 25H2 on x64. See [QA.md](QA.md) for what has been verified.
+
 ## Use HeartReadr
 
-Open an H.264 MP4 or MOV, scrub to a clear frame, and draw a box around each numeric display. Give each region a distinct name. The **Sampling** tab sets the rate, review preset, and elapsed-time checkpoint interval. OCR starts at the first frame and samples all regions together.
+Open an H.264 MP4 or MOV. HeartReadr shows progress while checking the local video and preparing its first frame. Play the preview, scrub, or click a timeline thumbnail to find a clear frame, then draw a box around each numeric display. Give each region a distinct name. The **Sampling** tab sets the rate, review preset, and elapsed-time checkpoint interval. OCR starts at the first frame and samples all regions together.
 
 Use **Save and stop** to checkpoint the current run. In **History**, open that job and choose the original source or an unchanged copy. History stores readings, review edits, and evidence frames in the app’s local data directory; it does not copy the video. Existing completed results from earlier OCR models remain available. Unfinished jobs made with a different model need a new run.
 
@@ -45,6 +47,6 @@ npm run build
 cargo check --manifest-path src-tauri/Cargo.toml
 ```
 
-See [requirements-design.md](requirements-design.md) for the desktop requirements and [design-prototypes/index.html](design-prototypes/index.html) for the approved design reference. The legacy Tkinter app remains in `OcrServiceEasy.py` with its own `requirements.txt` and [legacy installer](https://drive.google.com/drive/folders/1DcG1OHNRtgf9WoJ81JPklWD_KcysZx24?usp=drive_link).
+See [requirements-design.md](requirements-design.md) for the desktop requirements and [design-prototypes/index.html](design-prototypes/index.html) for the approved design reference.
 
 See [QA.md](QA.md) for the desktop test and benchmark procedure.

@@ -5,7 +5,7 @@ This document is the implementation handoff and the source of truth for HeartRea
 ## Start here
 
 - **Visual reference:** Open [`design-prototypes/index.html`](design-prototypes/index.html) to see the approved layout and click through the demo. Keep the entire `design-prototypes/` directory together; the HTML uses sibling CSS, JavaScript, and image assets. The prototype is a visual and interaction reference, not a production codebase. Its simulated processing, sample values, storage, and timing do not define implementation behavior; the requirements below do.
-- **Existing app:** [`OcrServiceEasy.py`](OcrServiceEasy.py) contains the Tkinter UI (`OcrGUI`) and the OpenCV/EasyOCR processing and export logic (`OcrService`). Use it to understand the baseline crop-and-read flow and existing CSV headers. The old fixed every-sixth-frame cadence, canvas-based ROI mapping, string-only validation, and blocking processing loop are not behaviors to preserve. [`requirements.txt`](requirements.txt) describes the legacy Python environment, not the new stack.
+- **Legacy compatibility:** The desktop app replaces the Tkinter application and preserves its single-region CSV format.
 - **Core workflow:** Select a local video → scrub and select one or more named regions → choose sampling and review settings → process → resolve flagged readings → export CSV. Open history to revisit review, export a completed run, or resume processing from a checkpoint. Reselect a region during processing only when opt-in tracking triggers the loss rule below.
 - **Scope for the first pass:** Get real video import, one end-to-end OCR run, review, and CSV export working through the React/Tauri UI and Python worker. Then complete multi-region behavior, durable history and checkpoint/resume, opt-in tracking, and platform packaging. Keep editing of past results and imported CSVs lower priority. Follow the benchmark to choose which OCR model or models ship; the prototype does not select one.
 
@@ -16,7 +16,7 @@ This document is the implementation handoff and the source of truth for HeartRea
 
 ## Platform and architecture
 
-- At launch, support macOS 15 or later on Apple silicon and Windows 11 25H2 or later on x64. Verify the packaged app on both platforms. Linux, iOS, and Android are out of scope.
+- At launch, support macOS 15 or later on Apple silicon, Windows 10 22H2 (build 19045) on x64, and Windows 11 25H2 or later on x64. Verify the packaged app on each target. The Windows 10 target is a QA baseline; the application does not block other Windows 10 builds. Linux, iOS, and Android are out of scope.
 - Build the desktop UI with React and Tauri. Keep video analysis, region tracking, and OCR in Python.
 - Distribute prebuilt direct downloads: a signed, notarized macOS app in a DMG and a signed Windows installer. Bundle the Python worker and its runtime dependencies so users can run the app without installing Python or build tools.
 
@@ -24,10 +24,11 @@ This document is the implementation handoff and the source of truth for HeartRea
 
 - Support H.264 in MP4 and MOV at launch. Include HEVC in those containers if users' phone recordings need it and both preview and processing pass on macOS and Windows.
 - Detect the container and video codec from the selected file. Do not require users to select a format or codec.
+- Keep the app responsive and show opening progress while validating the local video and preparing its first frame. Show an indeterminate indicator when progress can't reliably be estimated. Keep the prior workspace if opening fails.
 
 ## Region selection and sampling
 
-- Show the first frame by default and let users scrub the video to find a clear frame before selecting the region.
+- Show the first frame by default. Let users play or pause the source preview, scrub, or jump using real frame thumbnails to find a clear frame. Pause playback when scrubbing, jumping, or starting to draw a region.
 - Allow multiple numeric regions in one run while keeping the common single-region workflow straightforward.
 - Name regions automatically (for example, **Region 1** and **Region 2**) and let users rename them before processing. Require distinct names within a run and reserve `time_stamp_in_sec` so the basic CSV has unambiguous headers. Use region names in review and export.
 - Use one sampling rate per run and read all selected regions from the same sampled frames so their results align by timestamp.
@@ -46,7 +47,7 @@ This document is the implementation handoff and the source of truth for HeartRea
 ## OCR and manual review
 
 - Benchmark PP-OCRv6 Small and Medium against EasyOCR on the same labeled frames from real footage.
-- Use `Copy of IMG_0251.MP4` from the project owner's Downloads folder as the shared OCR benchmark video. It is about 13 minutes long, with little camera movement, though some objects may briefly enter and leave the frame. This is a local input outside the repo; do not copy it into the project. If it is unavailable, ask for access to the same clip. Use the same subset across models for speed-only tests; run the full video for the final benchmark. Keep sampled frames, regions, reference labels, and test machine consistent across models so the results are comparable.
+- Use `Copy of IMG_0251.MP4` from the project owner's Downloads folder as the shared OCR benchmark video. It is about 13 minutes long, with little camera movement, though some objects may briefly enter and leave the frame. This is a local input outside the repo; do not copy it into the project. The initial benchmark used the same labeled sample across the recording for every model; no full-video rerun is required. Keep the sampled frames, regions, labels, and test machine consistent when comparing models.
 - Prioritize reading accuracy over model size and runtime. Use benchmark results to compare exact readings and wrong readings accepted automatically at similar manual-review workloads. Prefer the lighter model when a substantially larger one does not show a repeatable, meaningful gain overall or on a display type important to users.
 - The app uses **PP-OCRv6 Medium** as its only OCR model. Keep other engines available only for offline benchmarking. Finished results from older models remain readable and exportable; unfinished runs made with a different model must start over to avoid mixing engines within a checkpoint.
 - Download the model files on first OCR use only if they are missing from the local model cache. Reuse the cached files across app launches and reuse the loaded model across runs and resumes within an app session. A new app session loads the local files into memory again. An intact cache should allow OCR without an internet connection.
@@ -78,7 +79,7 @@ This document is the implementation handoff and the source of truth for HeartRea
 
 | Area | Verify through the application |
 | --- | --- |
-| Import and ROI | Open supported MP4 and MOV recordings without selecting a codec. On a preview with padding or rotation, the box maps to the intended source pixels. Selecting a region on a later frame still processes from the beginning. |
+| Import and ROI | Open supported MP4 and MOV recordings without selecting a codec. Opening a large file shows progress and keeps the window responsive. Play, pause, scrub, and jump to the timestamp shown on a timeline thumbnail. On a preview with padding or rotation, the box maps to the intended source pixels. Selecting a region on a later frame still processes from the beginning. |
 | Sampling | At 30 FPS, 5 readings/sec selects every sixth frame; 7 is unavailable. At 24 FPS, the default is 4.8 readings/sec. For variable FPS, the UI labels the rate approximate and output uses the actual source timestamps. Unusable timestamps produce an explicit error. All regions share each sampled frame. |
 | Tracking | Regions stay fixed by default. With tracking enabled, a later reference frame does not cause an early pause; temporary uncertainty produces flags. Once acquired, a region only triggers the pause after meeting both loss thresholds. Test this separately from the mostly stable OCR benchmark clip. |
 | Processing and resume | The UI stays usable during processing. **Save and stop** completes a checkpoint without waiting for the periodic timer. After reopening the app, a byte-identical renamed source resumes with the original settings, region corrections, and next unprocessed sample; a changed source is rejected. |
@@ -87,9 +88,8 @@ This document is the implementation handoff and the source of truth for HeartRea
 
 ## Still to be done
 
-- Add continuous source preview playback and thumbnail previews for timeline jumps to match the prototype. Frame scrubbing and region selection already work.
-- Publish the how-to site and connect the documentation shortcut.
-- Run the desktop workflow on Windows 11 25H2 x64 and macOS 15 on Apple silicon. Manually verify native open/save dialogs and header shortcuts on both platforms.
+- Run the desktop workflow on Windows 10 22H2 x64, Windows 11 25H2 x64, and macOS 15 on Apple silicon. Record the exact tested OS builds and manually verify native open/save dialogs and header shortcuts on each.
 - Validate OCR accuracy and review thresholds on independently labeled recordings beyond the initial benchmark. Validate tracking and loss thresholds on naturally shaky footage.
 - Evaluate HEVC only if recordings require it and both preview and processing pass on the supported platforms.
-- Complete release packaging separately: bundle Python and its dependencies, sign and notarize the macOS DMG, sign the Windows installer, and test both on clean machines.
+- After feature work and platform QA, publish the how-to site and connect the documentation shortcut.
+- Complete release packaging separately: bundle Python and its dependencies, sign and notarize the macOS DMG, sign the Windows installer, and test the installers on clean machines for each target.

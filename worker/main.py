@@ -11,7 +11,7 @@ import threading
 from contextlib import contextmanager, redirect_stdout
 from fractions import Fraction
 from pathlib import Path
-from time import monotonic
+from time import monotonic, sleep
 
 try:
     import av
@@ -56,16 +56,22 @@ def open_video(path):
         yield video, stream
 
 
-def timeline(video, stream):
+def timeline(video, stream, report=None):
     # Decode order can differ from presentation order when there are B-frames.
     # Read the container's index without decoding the entire clip on import.
     packets = []
+    total = stream.frames if report else 0
+    next_update = monotonic() + 0.1
     for packet in video.demux(stream):
         if not packet.size or packet.is_discard:
             continue
         if packet.pts is None or packet.is_corrupt:
             raise ValueError(TIMESTAMP_ERROR)
         packets.append((packet.pts, packet.duration))
+        if report and monotonic() >= next_update:
+            fraction = len(packets) / total if total and len(packets) < total else None
+            report({"stage": "scan", "fraction": fraction})
+            next_update = monotonic() + 0.1
     packets.sort()
     if not packets:
         raise ValueError(TIMESTAMP_ERROR)
@@ -121,7 +127,7 @@ def jpeg(image, max_size=None):
     return base64.b64encode(jpeg_bytes(image, max_size)).decode("ascii")
 
 
-def frame_info(frame, origin, time_base):
+def frame_info(frame, origin, time_base, max_size=(1280, 900)):
     if frame.pts is None or frame.is_corrupt:
         raise ValueError(TIMESTAMP_ERROR)
     image = frame_image(frame)
@@ -129,13 +135,17 @@ def frame_info(frame, origin, time_base):
         "time": float((frame.pts - origin) * time_base),
         "width": image.width,
         "height": image.height,
-        "image": jpeg(image, (1280, 900)),
+        "image": jpeg(image, max_size),
     }
 
 
-def inspect(path):
+def inspect(path, report=None):
+    if report:
+        report({"stage": "scan", "fraction": None})
     with open_video(path) as (video, stream):
-        stamps, duration, fps, variable = timeline(video, stream)
+        stamps, duration, fps, variable = timeline(video, stream, report)
+    if report:
+        report({"stage": "preview", "fraction": None})
     with open_video(path) as (video, stream):
         frame = next(video.decode(stream), None)
         if frame is None or frame.pts != stamps[0]:
@@ -156,6 +166,42 @@ def preview(path, seconds):
     with open_video(path) as (video, stream):
         frame, origin = seek_frame(video, stream, seconds)
         return frame_info(frame, origin, stream.time_base)
+
+
+def thumbnails(path, times):
+    images = []
+    for seconds in times:
+        with open_video(path) as (video, stream):
+            frame, _ = seek_frame(video, stream, seconds)
+            images.append(jpeg(frame_image(frame), (192, 108)))
+    return images
+
+
+def play_preview(path, seconds, report):
+    with open_video(path) as (video, stream):
+        first = next(video.decode(stream), None)
+        if first is None or first.pts is None or first.is_corrupt:
+            raise ValueError(TIMESTAMP_ERROR)
+        origin = first.pts
+        time_base = stream.time_base
+        video.seek(origin + round(seconds / float(time_base)), stream=stream, backward=True)
+        start = monotonic()
+        last_time = None
+        for frame in video.decode(stream):
+            if frame.pts is None or frame.is_corrupt:
+                raise ValueError(TIMESTAMP_ERROR)
+            current = float((frame.pts - origin) * time_base)
+            if current < seconds:
+                continue
+            delay = current - seconds - (monotonic() - start)
+            if last_time is not None and (current - last_time < 0.033 or delay < -0.15):
+                continue
+            sleep(max(0, delay))
+            report(frame_info(frame, origin, time_base, (640, 480)))
+            last_time = current
+        if last_time is not None and last_time != current:
+            sleep(max(0, current - seconds - (monotonic() - start)))
+            report(frame_info(frame, origin, time_base, (640, 480)))
 
 
 def seek_frame(video, stream, seconds):
@@ -472,9 +518,13 @@ def dispatch(request, controls):
     try:
         action = request["action"]
         if action == "inspect":
-            result = inspect(request["path"])
+            result = inspect(request["path"], lambda update: emit(progress=update))
         elif action == "preview":
             result = preview(request["path"], request["time"])
+        elif action == "thumbnails":
+            result = thumbnails(request["path"], request["times"])
+        elif action == "play_preview":
+            result = play_preview(request["path"], request["time"], lambda frame: emit(progress=frame))
         elif action == "run":
             result = run(request, controls)
         else:

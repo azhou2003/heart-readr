@@ -48,8 +48,8 @@ class JobTests(unittest.TestCase):
                 self.assertEqual([entry["status"] for entry in job.load()["rows"]], ["corrected", "unreadable"])
                 job.export(basic, detailed=False)
                 job.export(detailed, detailed=True)
-            self.assertEqual(basic.read_text(), 'time_stamp_in_sec,Pulse,"Temperature, °C"\n0.1001,-12.5,\n')
-            with detailed.open() as source:
+            self.assertEqual(basic.read_text(encoding="utf-8"), 'time_stamp_in_sec,Pulse,"Temperature, °C"\n0.1001,-12.5,\n')
+            with detailed.open(encoding="utf-8", newline="") as source:
                 self.assertEqual(list(csv.reader(source))[-1], ["0.1001", "Temperature, °C", "", "", "unreadable"])
             imported = import_csv(directory, str(detailed))
             self.assertEqual([entry["value"] for entry in imported["rows"]], ["-12.5", None])
@@ -57,15 +57,19 @@ class JobTests(unittest.TestCase):
     def test_single_region_legacy_csv_and_source_identity(self):
         with tempfile.TemporaryDirectory() as directory:
             original, copied, exported = (Path(directory) / name for name in ("a.csv", "b.csv", "out.csv"))
-            original.write_text("time_stamp_in_sec,value_per_frame\n0,42\n0.2,\n")
+            original.write_bytes(b'time_stamp_in_sec,value_per_frame\n0,42\n0.2,nan\n0.4,"1,234"\n')
             copied.write_bytes(original.read_bytes())
             self.assertEqual(fingerprint(original), fingerprint(copied))
             copied.write_bytes(copied.read_bytes() + b"\n")
             self.assertNotEqual(fingerprint(original), fingerprint(copied))
             imported = import_csv(directory, str(original))
+            self.assertEqual([entry["status"] for entry in imported["rows"]], ["accepted", "unreadable", "pending"])
             with Job(directory, imported["id"]) as job:
+                with self.assertRaisesRegex(ValueError, "Resolve"):
+                    job.export(exported, detailed=False)
+                job.review(2, "0", "1234")
                 job.export(exported, detailed=False)
-            self.assertEqual(original.read_bytes(), exported.read_bytes())
+            self.assertEqual(exported.read_bytes(), b"time_stamp_in_sec,value_per_frame\n0,42\n0.2,\n0.4,1234\n")
             for names in (["", "Pulse"], ["Pulse", " pulse "], ["time_stamp_in_sec"]):
                 with self.assertRaises(ValueError):
                     validate_names(names)

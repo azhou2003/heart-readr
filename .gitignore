@@ -1,10 +1,4 @@
-csvs/
-plots/
-input_video/
-envHeart/
-build/
 dist/
-OcrServiceEasy.spec
 .venv/
 __pycache__/
 node_modules/

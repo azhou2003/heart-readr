@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { ArrowLeft, BookOpen, BoxSelect, Download, FileVideo, FolderOpen, Github, History, Pencil, Play, Plus, ScanLine, SlidersHorizontal, Trash2, Video as VideoIcon } from "lucide-react";
 import { BlankFrame, Preview, SourcePreview } from "./Preview";
 import { chooseVideo, deleteJob, importCsv, inspectVideo, listJobs, loadJob, native, ocrModel, openAppFolder,
-  openRepository, processVideo, repositoryUrl, respondToRun, seek, type Frame, type Job, type JobSummary, type Preset, type Progress,
+  openRepository, processVideo, repositoryUrl, respondToRun, seek, type Frame, type ImportProgress, type Job, type JobSummary, type Preset, type Progress,
   type Region, type Settings, type Video } from "./desktop";
 import { JobReview } from "./review";
 import { Panel } from "./Panel";
@@ -27,6 +27,7 @@ function App() {
   const [position, setPosition] = useState(0);
   const [seeking, setSeeking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [importProgress, setImportProgress] = useState<ImportProgress | null>(null);
   const [regions, setRegions] = useState<Region[]>([]);
   const [nextRegion, setNextRegion] = useState(1);
   const [drawing, setDrawing] = useState<string | null>(null);
@@ -96,6 +97,15 @@ function App() {
     setSeeking(false);
   }
 
+  async function inspectSource(path: string) {
+    setImportProgress({ stage: "scan", fraction: null });
+    try {
+      return await inspectVideo(path, setImportProgress);
+    } finally {
+      setImportProgress(null);
+    }
+  }
+
   async function openVideo() {
     setBusy(true);
     setError("");
@@ -103,7 +113,7 @@ function App() {
     try {
       const path = await chooseVideo();
       if (!path) return;
-      const next = await inspectVideo(path);
+      const next = await inspectSource(path);
       showVideo(next);
       setJob(null);
       setRegions([]);
@@ -182,6 +192,11 @@ function App() {
     setPosition(time);
   }
 
+  function showPlaybackFrame(next: Frame) {
+    setFrame(next);
+    setPosition(next.time);
+  }
+
   function selectBox(box: Box) {
     if (!frame || seeking || !drawing) return;
     if (box[2] - box[0] < 2 || box[3] - box[1] < 2) {
@@ -234,7 +249,7 @@ function App() {
   }
 
   function start() {
-    if (!video || !samples || !regions.length || !namesValid || seeking) return;
+    if (busy || !video || !samples || !regions.length || !namesValid || seeking) return;
     void launch({
       path: video.path, size: [video.first.width, video.first.height], interval, preset,
       checkpointMinutes, showPreview, regions: regions.map(region => ({
@@ -249,7 +264,7 @@ function App() {
     try {
       const path = await chooseVideo(item.originalPath ?? undefined, true);
       if (!path) return;
-      const source = await inspectVideo(path);
+      const source = await inspectSource(path);
       setHistoryReturn(null);
       showVideo(source);
       await launch({ id: item.id, path });
@@ -312,6 +327,14 @@ function App() {
       </div>
       {error && <p className="notice error" role="alert">{error}</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
+      {importProgress && <div className="notice import-progress">
+        <div className="import-progress-label">
+          <span role="status"><strong>Opening video…</strong>{" "}
+            {importProgress.stage === "scan" ? "Checking frame timestamps" : "Preparing the first frame"}</span>
+          {importProgress.fraction != null && <span aria-hidden="true">{Math.floor(importProgress.fraction * 100)}%</span>}
+        </div>
+        <progress aria-label="Video opening progress" max={1} value={importProgress.fraction ?? undefined} />
+      </div>}
       {screen === "history" ? <div className="studio-stage">
         {resume && <Panel title={resume.model === ocrModel.id ? "Resume from checkpoint" : "Older OCR checkpoint"}
           subtitle={`Expected source: ${resume.name} · ${resume.savedSamples} of ${resume.total} samples saved`}>
@@ -357,14 +380,16 @@ function App() {
           mode={screen} onMode={setScreen} onError={setError} onNotice={setNotice} /> : <>
           <div className="studio-stage">
             {!video ? <section className="studio-player"><div className="deck-caption"><span><VideoIcon /> Source preview</span></div>
-              <BlankFrame>{busy ? "Inspecting your recording…" : "Your video will appear here"}</BlankFrame></section>
-              : setup && frame ? <SourcePreview video={video} frame={frame} overlays={overlays}
-                position={position} seeking={seeking} onSeek={scrub} drawing={!!drawing && !busy} onDraw={selectBox}
-                timelineNote="Processing starts at the first frame" />
-              : pause && frame ? <SourcePreview video={video} frame={frame} name={pause.name}
-                box={correction?.time === frame.time ? correction.box : frame.time === pause.frame.time ? pause.box : null}
-                uncertain={correction?.time !== frame.time} position={position} seeking={seeking} onSeek={scrub}
-                drawing={!!drawing && !sendingCorrection && !stopping}
+               <BlankFrame>Your video will appear here</BlankFrame></section>
+               : setup && frame ? <SourcePreview key={video.path} video={video} frame={frame} overlays={overlays}
+                 position={position} seeking={seeking} onSeek={scrub} drawing={!!drawing && !busy} onDraw={selectBox}
+                 onPlaybackFrame={showPlaybackFrame} onError={setError} busy={busy}
+                 timelineNote="Processing starts at the first frame" />
+               : pause && frame ? <SourcePreview key={`pause:${video.path}`} video={video} frame={frame} name={pause.name}
+                 box={correction?.time === frame.time ? correction.box : frame.time === pause.frame.time ? pause.box : null}
+                 uncertain={correction?.time !== frame.time} position={position} seeking={seeking} onSeek={scrub}
+                 drawing={!!drawing && !sendingCorrection && !stopping}
+                 onPlaybackFrame={showPlaybackFrame} onError={setError} busy={sendingCorrection || stopping}
                 onDraw={selectBox} />
               : <section className="studio-player">
                 <div className="deck-caption"><span><VideoIcon /> Sampled frame preview</span>
