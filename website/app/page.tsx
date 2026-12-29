@@ -75,7 +75,7 @@ export default function Home() {
             <div className="section-heading">
               <p className="kicker">02 / Walkthrough</p>
               <h2>From open to exported.</h2>
-              <p>Follow a short sample recording through the four steps. It shows two numeric displays, with one briefly blank so you can see what happens when a reading needs review.</p>
+              <p>Watch four short, silent clips of HeartReadr processing a sample recording. One display briefly goes blank, so you can see what happens when a reading needs review.</p>
             </div>
             <Walkthrough />
           </div>
