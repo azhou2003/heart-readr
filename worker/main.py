@@ -6,6 +6,7 @@ import json
 import math
 import os
 import queue
+import stat
 import sys
 import threading
 from contextlib import contextmanager, redirect_stdout
@@ -252,6 +253,31 @@ def tracking_reference(path, size, box, seconds):
         return RegionTracker(image, box, (frame.pts - origin) * stream.time_base)
 
 
+def input_chunks(fd):
+    # A pending synchronous Windows pipe read can stall NumPy's native import
+    # on the main thread. Only read bytes already available to this sole reader.
+    if os.name == "nt" and stat.S_ISFIFO(os.fstat(fd).st_mode):
+        import _winapi
+        import msvcrt
+
+        handle = msvcrt.get_osfhandle(fd)
+        while True:
+            try:
+                available, _ = _winapi.PeekNamedPipe(handle, 0)
+                if not available:
+                    sleep(.02)
+                    continue
+                chunk = os.read(fd, min(available, 65536))
+            except BrokenPipeError:
+                return
+            if not chunk:
+                return
+            yield chunk
+    else:
+        while chunk := os.read(fd, 65536):
+            yield chunk
+
+
 class Controls:
     """Read desktop commands while OCR runs without blocking the decoding loop."""
     def __init__(self):
@@ -260,20 +286,31 @@ class Controls:
         threading.Thread(target=self.read, daemon=True).start()
 
     def read(self):
-        pending = b""
-        while chunk := os.read(sys.stdin.fileno(), 65536):
-            pending += chunk
-            while b"\n" in pending:
-                line, pending = pending.split(b"\n", 1)
-                self.messages.put(line)
-        if pending:
-            self.messages.put(pending)
-        self.messages.put(None)
+        pending = bytearray()
+        try:
+            for chunk in input_chunks(sys.stdin.fileno()):
+                first, *rest = chunk.split(b"\n")
+                pending.extend(first)
+                for part in rest:
+                    self.messages.put(bytes(pending))
+                    pending = bytearray(part)
+            if pending:
+                self.messages.put(bytes(pending))
+        except Exception as error:
+            self.messages.put(error)
+        finally:
+            self.messages.put(None)
+
+    def receive(self, blocking=True):
+        message = self.messages.get(block=blocking)
+        if isinstance(message, Exception):
+            raise RuntimeError(f"Could not read desktop commands: {message}") from message
+        return message
 
     def receive_control(self, blocking=False):
         while True:
             try:
-                message = self.messages.get(block=blocking)
+                message = self.receive(blocking)
             except queue.Empty:
                 return None
             if message is None:
@@ -552,7 +589,7 @@ def main():
     controls = Controls()
     try:
         with redirect_stdout(sys.stderr):
-            while (message := controls.messages.get()) is not None:
+            while (message := controls.receive()) is not None:
                 request = json.loads(message)
                 if "action" not in request:
                     continue
@@ -560,6 +597,8 @@ def main():
                 dispatch(request, controls)
                 if not persistent:
                     return
+    except RuntimeError as error:
+        emit(error=str(error))
     except BrokenPipeError:
         return
 
