@@ -48,5 +48,6 @@ npm run tauri dev
 
 ## Releases
 
+- **Windows downloads:** [Verify a signed installer in PowerShell](docs/windows-signing.md). HeartReadr uses a self-signed certificate, so Windows may still show an unknown publisher or SmartScreen warning.
 - **Desktop:** Before publishing a GitHub Release, [Desktop QA](.github/workflows/desktop-qa.yml) must pass on both macOS and Windows for the release commit. The [Windows installer workflow](.github/workflows/windows-package.yml) builds and smoke-tests the Windows installer; the macOS DMG is built separately.
 - **Website:** Vercel deploys the website automatically from `main`. It isn’t bundled with desktop releases.
