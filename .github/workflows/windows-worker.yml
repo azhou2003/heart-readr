@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Download and verify published installer
@@ -28,12 +28,18 @@ jobs:
           if ($setup.ExitCode -ne 0 -or !(Test-Path "$dir/heartreadr.exe")) { throw 'Setup failed' }
           & "$dir/Runtime/python/python.exe" -E -s -B -X utf8 -c "from worker.qa_fixtures import rotated_vfr; from pathlib import Path; import sys; rotated_vfr(Path(sys.argv[1]))" "$dir/fixture.mov"
       - name: Compile packaged Rust tests
-        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --features packaged --bin heartreadr --no-run
+        run: |
+          $messages = cargo test --locked --manifest-path src-tauri/Cargo.toml --features packaged --bin heartreadr --no-run --message-format=json-render-diagnostics
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $binary = @($messages | ConvertFrom-Json | Where-Object {
+            $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'heartreadr' -and $_.executable
+          })
+          if ($binary.Count -ne 1) { throw 'Expected one heartreadr test executable' }
+          Copy-Item -LiteralPath $binary[0].executable "$env:RUNNER_TEMP\HeartReadr Install\worker-test.exe"
       - name: Exercise installed persistent workers
         timeout-minutes: 10
         run: |
           $dir = "$env:RUNNER_TEMP\HeartReadr Install"
-          Copy-Item src-tauri/target/debug/deps/heartreadr-*.exe "$dir/worker-test.exe"
           Set-Location $dir
           & ./worker-test.exe packaged_worker:: --ignored --nocapture --test-threads=1
       - name: Remove temporary installation and installer
