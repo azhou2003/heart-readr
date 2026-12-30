@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/windows-package.yml'
       - 'scripts/package-windows.ps1'
+      - 'worker/main.py'
+      - 'src-tauri/src/**'
+      - 'src-tauri/Cargo.*'
   workflow_dispatch:
 
 permissions:
@@ -30,7 +33,7 @@ jobs:
       - run: npm ci
       - name: Build per-user x64 setup
         run: ./scripts/package-windows.ps1
-      - name: Install and smoke-test bundled Python
+      - name: Install and generate a rotated H.264 fixture
         run: |
           $setup = (Get-Item dist-release/*-windows-x64-setup.exe).FullName
           $installed = Join-Path $env:RUNNER_TEMP "HeartReadr Install"
@@ -38,6 +41,24 @@ jobs:
           if ($installer.ExitCode -ne 0 -or -not (Test-Path "$installed/heartreadr.exe")) {
               throw "HeartReadr setup failed (exit $($installer.ExitCode))."
           }
+          & "$installed/Runtime/python/python.exe" -E -s -B -X utf8 -c "from worker.qa_fixtures import rotated_vfr; from pathlib import Path; import sys; rotated_vfr(Path(sys.argv[1]))" "$installed/fixture.mov"
+      - name: Compile packaged Rust tests
+        run: |
+          $messages = cargo test --locked --manifest-path src-tauri/Cargo.toml --features packaged --bin heartreadr --no-run --message-format=json-render-diagnostics
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $binary = @($messages | ConvertFrom-Json | Where-Object {
+            $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'heartreadr' -and $_.executable
+          })
+          if ($binary.Count -ne 1) { throw 'Expected one heartreadr test executable' }
+          Copy-Item -LiteralPath $binary[0].executable "$env:RUNNER_TEMP\HeartReadr Install\worker-test.exe"
+      - name: Test cold-start persistent OCR and open stdin with Tokio
+        timeout-minutes: 10
+        run: |
+          Set-Location "$env:RUNNER_TEMP\HeartReadr Install"
+          & ./worker-test.exe packaged_worker:: --ignored --nocapture --test-threads=1
+      - name: Smoke-test bundled Python
+        run: |
+          $installed = Join-Path $env:RUNNER_TEMP "HeartReadr Install"
           $python = Join-Path $installed "Runtime/python/python.exe"
           $worker = Join-Path $installed "Runtime/worker/main.py"
           $env:PADDLE_PDX_CACHE_HOME = Join-Path $installed Models

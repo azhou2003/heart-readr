@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(all(test, feature = "packaged"))]
+mod packaged_worker;
+
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,
