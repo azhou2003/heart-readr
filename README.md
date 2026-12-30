@@ -2,19 +2,20 @@
 
 HeartReadr extracts numeric readings from one or more displays in local MP4 or MOV recordings encoded with H.264 or HEVC (H.265).
 
-## OCR models evaluated
+## Download and guide
 
-HeartReadr uses **PP-OCRv6 Medium**.
+Download the Apple silicon macOS DMG or Windows x64 installer from [GitHub Releases](https://github.com/azhou2003/heart-readr/releases/latest). The [HeartReadr guide](https://heartreadr.anjiezhou.dev/) covers installation and the video-to-CSV workflow.
 
-## Tech stack
+## Repository layout
 
-- **Desktop:** React, TypeScript, and Vite in a Tauri 2 shell written in Rust
-- **Video and tracking:** Python, PyAV (FFmpeg), and OpenCV
-- **OCR and storage:** PaddleOCR and PaddlePaddle for recognition; SQLite for local jobs, checkpoints, and review edits
+- **Desktop app:** `src/` is the React, TypeScript, and Vite interface; `src-tauri/` is the native Rust/Tauri shell; `worker/` is the Python video, tracking, and OCR worker. The app uses PyAV, OpenCV, and PP-OCRv6 Medium, with SQLite for local jobs, checkpoints, and review edits.
+- **Website:** `website/` is a standalone Next.js project with its own dependencies and walkthrough media. Vercel builds it from `main` with `website/` as the project root. To work on it locally, use Node.js 22 and run `npm ci` and `npm run dev` from `website/`.
 
-## Download
+## Desktop releases
 
-Prebuilt setups will be posted under [GitHub Releases](https://github.com/azhou2003/heart-readr/releases): a `.dmg` for macOS on Apple silicon and an installer for Windows x64.
+The two installer assets are built from the same desktop commit using the packaging scripts in `scripts/`. The packages contain the built desktop interface, native app, and bundled Python worker and runtime. PP-OCRv6 Medium weights are downloaded on first OCR use if missing and cached locally. The website and its media are not bundled; website-only changes can deploy without a new desktop version or installer.
+
+The **Desktop QA** workflow tests the desktop code and builds an unbundled app. The **Windows installer** workflow builds and smoke-tests the Windows setup and uploads it as a CI artifact. The macOS DMG is built separately. Publishing the verified installers to GitHub Releases is a separate step from merging to `main` or deploying the website.
 
 ## Desktop development
 
@@ -47,4 +48,4 @@ cargo check --manifest-path src-tauri/Cargo.toml
 
 To package an Apple silicon DMG after `npm ci`, run `bash scripts/package-macos.sh`. The image is written to `dist-release/`. Set `APPLE_SIGNING_IDENTITY` to a Developer ID Application identity and `HEARTREADR_NOTARY_PROFILE` to its `notarytool` Keychain profile for a signed, notarized build; otherwise the script produces an ad hoc build for local testing.
 
-On Windows x64, run `./scripts/package-windows.ps1` with PowerShell 7 after `npm ci`. The **Windows installer** GitHub Actions workflow also builds and smoke-tests the setup. Set `HEARTREADR_WINDOWS_SIGN_COMMAND` to a [Tauri signing command](https://v2.tauri.app/distribute/sign/windows/) for signed builds.
+On Windows x64, run `./scripts/package-windows.ps1` with PowerShell 7 after `npm ci`. Set `HEARTREADR_WINDOWS_SIGN_COMMAND` to a [Tauri signing command](https://v2.tauri.app/distribute/sign/windows/) for signed builds.
