@@ -5,6 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from PIL import Image
+
 from worker import ocr
 from worker.jobs import Job
 from worker.main import Controls, open_video, process, run, timeline
@@ -12,20 +14,35 @@ from worker.test_worker import encode
 
 
 class ProcessingTests(unittest.TestCase):
+    def test_standard_confidence_boundary(self):
+        image = Image.new("L", (64, 64))
+        for preset, score, expected in [
+            ("standard", .95, None),
+            ("standard", .94999, "Low confidence"),
+            ("strict", .99, None),
+            ("strict", .98999, "Low confidence"),
+            ("lenient", .90, None),
+            ("lenient", .89999, "Low confidence"),
+        ]:
+            with self.subTest(preset=preset, score=score):
+                cutoff = ocr.CUTOFF[ocr.DESKTOP_MODEL][preset]
+                result = ocr.read_region(lambda _: [("82", score)], image, (0, 0, 64, 64), cutoff)
+                self.assertEqual(result[2], expected)
+
     def test_agreement_requires_exact_independent_matches_and_standard_preset(self):
         def candidate(value="82", score=1.0, reason=None):
             return {"candidate": value, "confidence": score, "reason": reason,
                     "status": "pending" if reason else "accepted", "value": None if reason else value}
 
         strong = candidate()
-        weak = candidate(score=.99995, reason="Low confidence")
+        weak = candidate(score=.92, reason="Low confidence")
         for before, middle, after, preset in [
             (strong, weak, strong, "strict"),
             (strong, weak, candidate("82.0"), "standard"),
             (strong, weak, weak, "standard"),
             (weak, weak, strong, "standard"),
-            (candidate(score=.99995), weak, strong, "standard"),
-            (strong, candidate(score=.99989, reason="Low confidence"), strong, "standard"),
+            (candidate(score=.92), weak, strong, "standard"),
+            (strong, candidate(score=.89999, reason="Low confidence"), strong, "standard"),
             (strong, candidate(score=None, reason="Low confidence"), strong, "standard"),
             (strong, candidate(reason="Tracking uncertain"), strong, "standard"),
             (strong, candidate(reason="Multiple readings"), strong, "standard"),
@@ -37,6 +54,14 @@ class ProcessingTests(unittest.TestCase):
                 previous = {"a": middle.copy()}
                 self.assertFalse(ocr.validate_neighbors({"a": before}, previous, {"a": after.copy()}, preset, cutoff))
                 self.assertEqual(previous["a"], middle)
+
+    def test_standard_jump_reference_requires_accepted_or_high_confidence(self):
+        for score, reason, expected in [(.92, "Low confidence", None), (.95, None, "Sudden change")]:
+            previous = {"a": {"candidate": "12", "confidence": score, "reason": reason,
+                              "status": "pending" if reason else "accepted"}}
+            current = {"a": {"candidate": "120", "reason": None}}
+            ocr.validate_neighbors({}, previous, current, "standard", .95)
+            self.assertEqual(current["a"]["reason"], expected)
 
     def test_jump_boundaries_and_pending_reference(self):
         for a, b, reason, expected in [
@@ -52,7 +77,7 @@ class ProcessingTests(unittest.TestCase):
                 previous = {"a": {"candidate": a, "confidence": .99995, "reason": reason,
                                   "status": "pending" if reason else "accepted"}}
                 row = {"candidate": b, "reason": None, "value": b, "status": "accepted"}
-                ocr.validate_neighbors({}, previous, {"a": row}, "strict", .999995)
+                ocr.validate_neighbors({}, previous, {"a": row}, "strict", ocr.CUTOFF[ocr.DESKTOP_MODEL]["strict"])
                 self.assertEqual(row["reason"], "Sudden change" if expected else None)
                 self.assertEqual(row["value"], None if expected else b)
 
@@ -69,7 +94,7 @@ class ProcessingTests(unittest.TestCase):
                 ],
             }
             strong = ("118", 1.0, None, True)
-            weak = ("118", .99995, "Low confidence", True)
+            weak = ("118", .90, "Low confidence", True)
             jump = ("18", 1.0, None, True)
             blank = (None, None, "No reading", False)
             pulse = [strong, weak, strong, weak, strong, jump, strong, weak]
@@ -84,7 +109,7 @@ class ProcessingTests(unittest.TestCase):
             rows = result["rows"][::2]
             self.assertEqual(result["pending"], 3)
             self.assertEqual([r["value"] for r in rows], ["118"] * 5 + [None, "118", None])
-            self.assertEqual(rows[1]["confidence"], .99995)
+            self.assertEqual(rows[1]["confidence"], .90)
             self.assertTrue(rows[1]["hasFrame"])  # Other still needs review.
             self.assertFalse(rows[3]["hasFrame"])
             self.assertEqual(rows[5]["reason"], "Sudden change")
@@ -103,7 +128,7 @@ class ProcessingTests(unittest.TestCase):
                 "regions": [{"id": "1", "name": "Pulse", "box": [0, 0, 60, 50], "referenceTime": None}],
             }
             strong = ("118", 1.0, None, True)
-            readings = [strong, ("118", .99995, "Low confidence", True), strong, ("18", 1.0, None, True)]
+            readings = [strong, ("118", .92, "Low confidence", True), strong, ("18", 1.0, None, True)]
             with (patch("worker.main.emit"), patch.object(ocr, "desktop_reader"),
                   patch.object(ocr, "read_region", side_effect=readings)):
                 result = run(request, SimpleNamespace(stop_requested=lambda: False))

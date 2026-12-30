@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, Check, ChevronRight, Download, Lock } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, Download } from "lucide-react";
 import { reviewFrame, reviewReading, saveCsv, type Job, type Reading } from "./desktop";
 import { Panel } from "./Panel";
 import { BlankFrame, Preview } from "./Preview";
@@ -107,15 +107,17 @@ export function JobReview({ job, onChange, mode, onMode, onError, onNotice }: {
 
   return <>
     <div className="studio-stage">
-      {mode === "export" ? <Panel title={pending.length ? "Export locked" : "Ready to export"}
-        subtitle={pending.length ? "Resolve every flagged reading before exporting." : "Choose the CSV format that fits your workflow."}>
+      {mode === "export" ? <Panel title="Ready to export"
+        subtitle={pending.length
+          ? "Both CSVs include unreviewed numbers without labels or units. Missing or ambiguous values stay blank. Detailed CSV marks unreviewed readings as pending. Reopen this job from History to review and export again."
+          : "Choose the CSV format that fits your workflow."}>
         {[false, true].map(detailed => <div className="export-row" key={String(detailed)}>
           <div><strong>{detailed ? "Detailed CSV" : "Basic CSV"}</strong>
             <small>{detailed ? "One row per timestamp and region, with confidence and review status"
               : names.size === 1 ? "Timestamp and value_per_frame" : "One row per timestamp and one column per named region"}</small></div>
           <button className="button secondary" aria-label={`Save ${detailed ? "detailed" : "basic"} CSV`}
-            disabled={!!pending.length || busy} onClick={() => exportResults(detailed)}>
-            {pending.length ? <Lock aria-hidden="true" /> : <Download aria-hidden="true" />}
+            disabled={busy} onClick={() => exportResults(detailed)}>
+            <Download aria-hidden="true" />
           </button>
         </div>)}
       </Panel> : current ? <Evidence key={`${rowKey(current)}:${current.status}:${current.value}`} job={job} row={current}
@@ -125,7 +127,7 @@ export function JobReview({ job, onChange, mode, onMode, onError, onNotice }: {
     </div>
     <aside className="studio-inspector">
       <div className="inspector-head"><span className="eyebrow">Review &amp; export</span>
-        <span className={`tag${pending.length ? " warn" : ""}`}>{pending.length ? "Needs review" : "Ready to export"}</span>
+        <span className={`tag${pending.length ? " warn" : ""}`}>{pending.length ? `${pending.length} pending` : "Ready to export"}</span>
       </div>
       <div className="inspector-tabs">
         <button className={mode === "review" ? "active" : ""} onClick={() => onMode("review")}>Review</button>

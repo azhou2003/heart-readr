@@ -18,7 +18,7 @@ DESKTOP_MODEL = "paddle-medium"
 CUTOFF = {
     "easyocr": {"lenient": .55, "standard": .75, "strict": .93},
     "paddle-small": {"lenient": .93, "standard": .9999, "strict": .99995},
-    "paddle-medium": {"lenient": .995, "standard": .99999, "strict": .999995},
+    "paddle-medium": {"lenient": .90, "standard": .95, "strict": .99},
 }
 
 
@@ -90,10 +90,12 @@ def _large_change(a, b):
 def _corroborated(prior, middle, text, cutoff):
     # The current reading has already cleared the preset. Require an independent
     # pass on the other side as well, so promotions cannot propagate.
+    # Preserve the old agreement rule for checkpoints with the previous cutoff.
+    floor = {.99999: .9999, .9999: .995}.get(cutoff, CUTOFF[DESKTOP_MODEL]["lenient"])
     return (
         middle["reason"] == "Low confidence"
         and middle["confidence"] is not None
-        and .9999 <= middle["confidence"] < cutoff
+        and floor <= middle["confidence"] < cutoff
         and prior is not None
         and prior["status"] == "accepted"
         and prior["confidence"] >= cutoff
@@ -123,7 +125,8 @@ def validate_neighbors(earlier, previous, current, preset, cutoff):
         # flag the return to the prior accepted level after one suspect sample.
         if left["reason"] not in (None, "Low confidence", "Sudden change"):
             continue
-        if left["confidence"] is None or left["confidence"] < CUTOFF[DESKTOP_MODEL]["lenient"]:
+        # Keep the existing high bar for using a pending sample as a jump reference.
+        if left["confidence"] is None or (left["status"] == "pending" and left["confidence"] < .995):
             continue
         if left["status"] == "pending" and prior and prior["status"] == "accepted":
             if not _large_change(prior["candidate"], text):
