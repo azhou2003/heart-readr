@@ -13,7 +13,7 @@ const stages = [
     label: "Process",
     video: "/previews/process.mp4",
     poster: "/previews/process.webp",
-    description: "Choose a sampling rate and run OCR. Use Save and stop to pick up from a checkpoint later.",
+    description: "Open Sampling, choose a reading rate, and enable the frame preview. Click Run OCR to start processing.",
   },
   {
     label: "Review",
@@ -69,8 +69,8 @@ export default function Walkthrough() {
         <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
       </button>
       <div className="slide-art">
-        <video key={stage.video} ref={video} src={stage.video} poster={stage.poster} width={1200} height={864}
-          aria-label={`${stage.label}: silent application walkthrough`} controls controlsList="nofullscreen" muted playsInline preload="none" />
+        <video key={stage.video} ref={video} src={stage.video} poster={stage.poster} width={1488} height={1008}
+          aria-label={`${stage.label}: silent application walkthrough`} controls muted playsInline preload="none" />
       </div>
       <button type="button" className="carousel-arrow next" aria-label="Next stage" onClick={() => moveStage(1)}>
         <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>

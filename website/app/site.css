@@ -93,7 +93,7 @@ h1 em { color: var(--berry); font-weight: inherit; }
 .carousel-arrow.previous { grid-area: previous; justify-self: end; }
 .carousel-arrow.next { grid-area: next; justify-self: start; }
 .slide-art { grid-area: video; }
-.slide-art video { display: block; width: 100%; height: auto; aspect-ratio: 1200 / 864; object-fit: contain; background: var(--surface); border: 2px solid var(--preview-border); border-radius: 9px; }
+.slide-art video { display: block; width: 100%; height: auto; object-fit: contain; background: var(--surface); border: 2px solid var(--preview-border); border-radius: 9px; }
 @media (prefers-reduced-motion: no-preference) {
   .slide-art video { animation: reveal 240ms ease-out both; }
   @keyframes reveal {

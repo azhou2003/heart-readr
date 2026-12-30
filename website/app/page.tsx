@@ -46,7 +46,7 @@ export default function Home() {
               <p className="byline">An App by Anjie Zhou</p>
             </div>
             <figure className="hero-art">
-              <Image src="/previews/select.webp" width={1440} height={975} preload
+              <Image src="/previews/select.webp" width={1488} height={1008} preload
                 sizes="(max-width: 760px) calc(100vw - 36px), (max-width: 1252px) 55vw, 660px"
                 alt="HeartReadr with two numeric displays selected in a sample video." />
             </figure>
