@@ -7,12 +7,14 @@ HeartReadr turns numbers on displays in a video into a timestamped CSV.
 ## How it works
 
 1. Open an MP4 or MOV and select the displays you want to read.
-2. Let HeartReadr extract the numbers, then review any readings it flags.
+2. Let HeartReadr extract the numbers. Review flagged readings now or later from History.
 3. Export the readings as a CSV.
 
 Videos stay on your computer. Supported codecs are H.264 and H.265 (HEVC).
 
-When samples are at most a second apart, HeartReadr flags large jumps in a region for review. On Standard, it can also accept a borderline reading if the samples immediately before and after it independently pass the confidence threshold and match its text exactly. It never replaces a reading with a neighboring value.
+Once processing finishes, you can export at any point during review. Both CSVs extract a single number from unreviewed OCR results (for example, `82 bpm` becomes `82`). Missing, nonnumeric, ambiguous (`120/80` or `1,234`), and explicitly unreadable values stay blank. Detailed CSV marks unreviewed readings `pending`. Reopen the original job in History to see the original text and saved frames, finish review, and export again.
+
+The OCR confidence cutoffs are 90% for Lenient, 95% for Standard, and 99% for Strict. When samples are at most a second apart, HeartReadr flags large jumps in a region for review. Standard can also accept a reading scoring at least 90% if the samples immediately before and after it independently pass the cutoff and match its text exactly. It never replaces a reading with a neighboring value.
 
 ## Run locally
 

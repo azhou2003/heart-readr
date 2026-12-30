@@ -15,10 +15,22 @@ from pathlib import Path
 from time import time
 
 NUMBER = re.compile(r"-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)")
+# Allow labels and units around one number, but never join separate readings
+# or extract a fragment from an ambiguous decimal or thousands separator.
+LABELED_NUMBER = re.compile(r"[^0-9.,’'，٫٬+−-]*([+−-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+))[^0-9.,’'，٫٬+−-]*")
 STAMP = "time_stamp_in_sec"
 BASIC_SINGLE = [STAMP, "value_per_frame"]
 DETAILED = [STAMP, "region", "reading", "ocr_confidence", "review_status"]
-FINAL = {"accepted", "confirmed", "corrected", "unreadable"}
+CSV_STATUSES = {"accepted", "confirmed", "corrected", "unreadable", "pending"}
+
+
+def export_value(row):
+    if row["status"] != "pending":
+        return row["value"]
+    match = LABELED_NUMBER.fullmatch(row["candidate"] or "")
+    if not match:
+        return None
+    return match[1].removeprefix("+").replace("−", "-")
 
 
 def validate_names(names):
@@ -180,13 +192,11 @@ class Job:
                 writer.writerow(DETAILED if detailed else BASIC_SINGLE if len(names) == 1 else [STAMP, *names.values()])
                 for stamp, data in self.db.execute("SELECT stamp, readings FROM samples ORDER BY sample"):
                     readings = json.loads(data)
-                    if any(row["status"] not in FINAL for row in readings):
-                        raise ValueError("Resolve all flagged readings before exporting.")
                     if detailed:
-                        writer.writerows((stamp, names[row["region"]], row["value"],
+                        writer.writerows((stamp, names[row["region"]], export_value(row),
                                           row["confidence"], row["status"]) for row in readings)
                     else:
-                        values = {row["region"]: row["value"] for row in readings}
+                        values = {row["region"]: export_value(row) for row in readings}
                         writer.writerow([stamp, *(values[region] for region in names)])
             os.replace(temporary, destination)
         finally:
@@ -242,11 +252,14 @@ def import_csv(root, path):
                 if confidence is not None and not 0 <= confidence <= 1:
                     raise ValueError("CSV contains an invalid OCR confidence.")
                 status = row[4]
-                if status not in FINAL or (status == "unreadable") != (not value):
+                invalid_final = invalid or (status == "unreadable") != (not value)
+                if status not in CSV_STATUSES or (status != "pending" and invalid_final):
                     raise ValueError("CSV contains an invalid review status.")
+            needs_review = status == "pending"
+            reason = "Pending review in CSV" if detailed else "Ambiguous reading in CSV"
             readings[name] = {
                 "region": ids[name], "candidate": value or None, "confidence": confidence,
-                "reason": "Ambiguous reading in CSV" if needs_review else None,
+                "reason": reason if needs_review else None,
                 "value": None if needs_review else value or None, "status": status, "box": None,
                 "trackingUncertain": False,
             }
