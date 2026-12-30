@@ -26,8 +26,24 @@ class ProcessingTests(unittest.TestCase):
         ]:
             with self.subTest(preset=preset, score=score):
                 cutoff = ocr.CUTOFF[ocr.DESKTOP_MODEL][preset]
-                result = ocr.read_region(lambda _: [("82", score)], image, (0, 0, 64, 64), cutoff)
-                self.assertEqual(result[2], expected)
+                for raw in ("82", "82 PR", "82PR", "HR: 82 bpm"):
+                    result = ocr.read_region(lambda _: [(raw, score)], image, (0, 0, 64, 64), cutoff)
+                    self.assertEqual(result, ("82", score, expected, raw))
+
+    def test_display_labels_and_split_detections(self):
+        image = Image.new("L", (64, 64))
+
+        def read(parts):
+            return ocr.read_region(lambda _: parts, image, (0, 0, 64, 64), .95)
+
+        self.assertEqual(read([("92", .99), ("PR", .96)]), ("92", .96, None, "92 PR"))
+        self.assertEqual(read([("92", .94), ("PR", 1)])[2], "Low confidence")
+        self.assertEqual(read([("PR", 1), ("92", float("nan"))])[2], "Low confidence")
+        self.assertEqual(read([("−1.20°C", .99)]), ("-1.20", .99, None, "−1.20°C"))
+        self.assertEqual(read([("92", 1), ("98", 1)])[2], "Multiple readings")
+        for raw in ("9O", "O.5", "HR 92 PR 98", "120/80", "92,5", "1,234", "PR", "9 2 PR", "92?"):
+            with self.subTest(raw=raw):
+                self.assertIsNotNone(read([(raw, 1)])[2])
 
     def test_agreement_requires_exact_independent_matches_and_standard_preset(self):
         def candidate(value="82", score=1.0, reason=None):
@@ -39,6 +55,7 @@ class ProcessingTests(unittest.TestCase):
         for before, middle, after, preset in [
             (strong, weak, strong, "strict"),
             (strong, weak, candidate("82.0"), "standard"),
+            (strong, dict(weak, ocrText="82 PR"), strong, "standard"),
             (strong, weak, weak, "standard"),
             (weak, weak, strong, "standard"),
             (candidate(score=.92), weak, strong, "standard"),
@@ -93,10 +110,10 @@ class ProcessingTests(unittest.TestCase):
                     {"id": "2", "name": "Other", "box": [80, 0, 140, 50], "referenceTime": None},
                 ],
             }
-            strong = ("118", 1.0, None, True)
-            weak = ("118", .90, "Low confidence", True)
-            jump = ("18", 1.0, None, True)
-            blank = (None, None, "No reading", False)
+            strong = ("118", 1.0, None, "118 PR")
+            weak = ("118", .90, "Low confidence", "118 PR")
+            jump = ("18", 1.0, None, "18 PR")
+            blank = (None, None, "No reading", None)
             pulse = [strong, weak, strong, weak, strong, jump, strong, weak]
             other = [strong, blank, strong, strong, strong, strong, strong, strong]
             readings = [item for pair in zip(pulse, other) for item in pair]
@@ -114,6 +131,8 @@ class ProcessingTests(unittest.TestCase):
             self.assertFalse(rows[3]["hasFrame"])
             self.assertEqual(rows[5]["reason"], "Sudden change")
             self.assertEqual(rows[5]["candidate"], "18")
+            self.assertEqual(rows[5]["ocrText"], "18 PR")
+            self.assertEqual(rows[1]["ocrText"], "118 PR")
             self.assertTrue(rows[5]["hasFrame"])
             self.assertEqual(rows[7]["reason"], "Low confidence")
             self.assertEqual(result["rows"][11]["status"], "accepted")
@@ -127,8 +146,8 @@ class ProcessingTests(unittest.TestCase):
                 "preset": "standard", "checkpointMinutes": 15, "showPreview": False,
                 "regions": [{"id": "1", "name": "Pulse", "box": [0, 0, 60, 50], "referenceTime": None}],
             }
-            strong = ("118", 1.0, None, True)
-            readings = [strong, ("118", .92, "Low confidence", True), strong, ("18", 1.0, None, True)]
+            strong = ("118", 1.0, None, "118")
+            readings = [strong, ("118", .92, "Low confidence", "118"), strong, ("18", 1.0, None, "18")]
             with (patch("worker.main.emit"), patch.object(ocr, "desktop_reader"),
                   patch.object(ocr, "read_region", side_effect=readings)):
                 result = run(request, SimpleNamespace(stop_requested=lambda: False))
@@ -145,7 +164,7 @@ class ProcessingTests(unittest.TestCase):
             }
             control = SimpleNamespace(stop_requested=lambda: False)
             with (patch("worker.main.emit"), patch.object(ocr, "desktop_reader"),
-                  patch.object(ocr, "read_region", return_value=("118", 1.0, None, True))):
+                  patch.object(ocr, "read_region", return_value=("118", 1.0, None, "118"))):
                 result = run(request, control)
                 self.assertEqual(result["total"], 1)  # Eight frames / six rounds down.
                 self.assertEqual([row["time"] for row in result["rows"]], [0])
@@ -173,7 +192,7 @@ class ProcessingTests(unittest.TestCase):
             stop = iter([False, False, True])
             control = SimpleNamespace(stop_requested=lambda: False)
             with (patch("worker.main.emit"), patch.object(ocr, "desktop_reader"),
-                  patch.object(ocr, "read_region", return_value=("118", 1.0, None, True))):
+                  patch.object(ocr, "read_region", return_value=("118", 1.0, None, "118"))):
                 saved = run(request, SimpleNamespace(stop_requested=lambda: next(stop)))
                 self.assertEqual((saved["savedSamples"], saved["total"]), (1, 3))
                 resumed = run({**request, "id": saved["id"]}, control)
@@ -219,7 +238,7 @@ class ProcessingTests(unittest.TestCase):
             with Job.create(directory, meta) as job:
                 job_id = job.id
                 clock = iter([0, 400, 800, 1200])
-                accepted = ("82", 1.0, None, True)
+                accepted = ("82", 1.0, None, "82")
                 with (patch("worker.main.monotonic", side_effect=lambda: next(clock)),
                       patch("worker.main.emit"), patch.object(ocr, "desktop_reader"),
                       patch.object(ocr, "read_region", side_effect=[accepted] * 3 + [RuntimeError("interrupted")])):

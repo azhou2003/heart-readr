@@ -47,7 +47,7 @@ function Evidence({ job, row, name, busy, onDecision }: {
     {!row.hasFrame && <p className="subtitle">No source frame was saved for this reading.</p>}
     <form onSubmit={submit}>
       <div className="field-grid">
-        <div className="field">OCR candidate <output className="inset mono">{row.candidate || "—"}</output></div>
+        <div className="field">OCR candidate <output className="inset mono">{row.ocrText || row.candidate || "—"}</output></div>
         <label className="field">Final reading
           <input inputMode="decimal" placeholder="Enter a number" disabled={busy} value={value}
             onChange={event => { setValue(event.target.value); setError(""); }} />
