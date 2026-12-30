@@ -1,16 +1,11 @@
 import math
 import os
+import re
 from decimal import Decimal
 from functools import cache
 
 import numpy as np
 from PIL import Image
-
-if __package__:
-    from .jobs import NUMBER
-else:
-    from jobs import NUMBER
-
 
 DESKTOP_MODEL = "paddle-medium"
 
@@ -57,28 +52,41 @@ def desktop_reader():
     return create_reader(DESKTOP_MODEL)
 
 
+# Auto-accept only known labels. Stripping arbitrary text (as for provisional
+# CSV export) could silently turn a misread digit such as "9O" into "9".
+_LABEL = r"(?:PR|HR|BPM|PULSE|HEART\s+RATE|RR|RPM|TEMP|SYS|DIA|MAP)"
+_DISPLAY = re.compile(
+    rf"(?:(?:{_LABEL})\s*:?\s*)?"
+    r"([+−-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+))"
+    rf"(?:\s*(?:{_LABEL}|%|°[CF]|mmHg|/min))?",
+    re.IGNORECASE | re.ASCII,
+)
+
+
 def read_region(reader, image, box, cutoff):
+    """Return numeric candidate, confidence, review reason and original OCR text."""
     crop = image.crop(box).convert("L")
     if crop.height < 64:
         scale = min(64 / crop.height, max(1, 1600 / crop.width))
         crop = crop.resize((round(crop.width * scale), round(crop.height * scale)), Image.Resampling.BICUBIC)
     detections = reader(np.asarray(crop))
     if not detections:
-        return None, None, "No reading", False
-    candidate = " ".join(text.strip() for text, _ in detections)
-    confidence = min(float(score) for _, score in detections)
-    confidence = confidence if math.isfinite(confidence) else None
-    if len(detections) > 1:
+        return None, None, "No reading", None
+    parts = [text.strip() for text, _ in detections]
+    raw = candidate = " ".join(parts)
+    scores = [float(score) for _, score in detections]
+    confidence = min(scores) if all(map(math.isfinite, scores)) else None
+    match = _DISPLAY.fullmatch(raw)
+    if match and all(parts):
+        candidate = match[1].removeprefix("+").replace("−", "-")
+        reason = "Low confidence" if confidence is None or confidence < cutoff else None
+    elif len(detections) > 1:
         reason = "Multiple readings"
     elif any(mark in candidate for mark in ",’'，٫٬") or any(c.isspace() for c in candidate) or candidate.count(".") > 1:
         reason = "Ambiguous separators"
-    elif not NUMBER.fullmatch(candidate):
-        reason = "Malformed reading"
-    elif confidence is None or confidence < cutoff:
-        reason = "Low confidence"
     else:
-        reason = None
-    return candidate, confidence, reason, True
+        reason = "Malformed reading"
+    return candidate, confidence, reason, raw
 
 
 def _large_change(a, b):
@@ -87,7 +95,7 @@ def _large_change(a, b):
     return x != y and 2 * abs(x - y) >= max(abs(x), abs(y))
 
 
-def _corroborated(prior, middle, text, cutoff):
+def _corroborated(prior, middle, current, cutoff):
     # The current reading has already cleared the preset. Require an independent
     # pass on the other side as well, so promotions cannot propagate.
     # Preserve the old agreement rule for checkpoints with the previous cutoff.
@@ -99,7 +107,8 @@ def _corroborated(prior, middle, text, cutoff):
         and prior is not None
         and prior["status"] == "accepted"
         and prior["confidence"] >= cutoff
-        and prior["candidate"] == middle["candidate"] == text
+        and prior["candidate"] == middle["candidate"] == current["candidate"]
+        and prior.get("ocrText") == middle.get("ocrText") == current.get("ocrText")
     )
 
 
@@ -116,7 +125,7 @@ def validate_neighbors(earlier, previous, current, preset, cutoff):
             continue
         prior = earlier.get(rid)
         text = row["candidate"]
-        if preset == "standard" and _corroborated(prior, left, text, cutoff):
+        if preset == "standard" and _corroborated(prior, left, row, cutoff):
             left.update(status="accepted", reason=None, value=text)
             changed = True
             continue

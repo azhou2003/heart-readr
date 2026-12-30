@@ -27,7 +27,7 @@ export type Progress = {
   time?: number; image?: string; overlays?: Overlay[]; pause?: TrackingPause; loadingModel?: boolean;
 };
 export type Reading = {
-  sample: number; region: string; time: number; candidate: string | null; confidence: number | null;
+  sample: number; region: string; time: number; candidate: string | null; ocrText?: string; confidence: number | null;
   reason: string | null; value: string | null;
   status: "pending" | "accepted" | "confirmed" | "corrected" | "unreadable";
   box: Box | null; trackingUncertain: boolean; hasFrame: boolean;

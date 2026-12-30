@@ -498,11 +498,13 @@ def process(job, path, meta, next_sample, runtime, controls, timeline_data, prep
                     located = tracker.locate(image, stamp) if tracker else region["box"]
                     uncertain = located is None
                     box = tracker.box if uncertain else located
-                    candidate, confidence, reason, detected = read_region(reader, image, box, cutoff)
+                    candidate, confidence, reason, raw = read_region(reader, image, box, cutoff)
+                    detected = raw is not None
                     if uncertain:
-                        candidate, confidence, reason = None, None, "Tracking uncertain"
+                        candidate, confidence, reason, raw = None, None, "Tracking uncertain", None
                     rows.append({
                         "region": rid, "candidate": candidate, "confidence": confidence,
+                        **({"ocrText": raw} if raw != candidate else {}),
                         "reason": reason, "value": None if reason else candidate,
                         "status": "pending" if reason else "accepted", "box": box,
                         "trackingUncertain": uncertain,
