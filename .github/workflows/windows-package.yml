@@ -9,6 +9,11 @@ on:
       - 'src-tauri/src/**'
       - 'src-tauri/Cargo.*'
   workflow_dispatch:
+    inputs:
+      sign:
+        description: Sign the tested installer (main only, requires approval)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -73,4 +78,35 @@ jobs:
         with:
           name: heartreadr-windows-x64-setup
           path: dist-release/*-windows-x64-setup.exe
+          if-no-files-found: error
+
+  sign:
+    needs: package
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign
+    runs-on: ubuntu-24.04
+    environment: windows-signing
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: heartreadr-windows-x64-setup
+          path: unsigned
+      - run: sudo apt-get update && sudo apt-get install -y osslsigncode
+      - name: Sign and verify the installer
+        env:
+          HEARTREADR_WINDOWS_KEY: ${{ secrets.HEARTREADR_WINDOWS_KEY }}
+        run: |
+          umask 077
+          export HEARTREADR_KEY_FILE=$(mktemp "$RUNNER_TEMP/key.XXXXXXXX")
+          trap 'rm -f "$HEARTREADR_KEY_FILE"' EXIT
+          printf '%s\n' "$HEARTREADR_WINDOWS_KEY" > "$HEARTREADR_KEY_FILE"
+          unset HEARTREADR_WINDOWS_KEY
+          bash scripts/sign-windows.sh unsigned/*-windows-x64-setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: heartreadr-windows-x64-signed
+          path: dist-release/signed/
           if-no-files-found: error

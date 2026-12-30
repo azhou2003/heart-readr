@@ -1,5 +1,9 @@
 dist/
 dist-release/
+*.pfx
+*.p12
+*.key
+private.pem
 .venv/
 __pycache__/
 node_modules/
