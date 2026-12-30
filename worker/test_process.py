@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -107,6 +108,56 @@ class ProcessingTests(unittest.TestCase):
                   patch.object(ocr, "read_region", side_effect=readings)):
                 result = run(request, SimpleNamespace(stop_requested=lambda: False))
             self.assertEqual([r["reason"] for r in result["rows"]], [None, "Low confidence", None, None])
+
+    def test_rounded_total_caps_new_runs_and_preserves_older_checkpoints(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "sample.mp4"
+            encode(source, rate=1)
+            request = {
+                "root": directory, "path": str(source), "size": [320, 180], "interval": 6,
+                "preset": "standard", "checkpointMinutes": 15, "showPreview": False,
+                "regions": [{"id": "1", "name": "Pulse", "box": [0, 0, 60, 50], "referenceTime": None}],
+            }
+            control = SimpleNamespace(stop_requested=lambda: False)
+            with (patch("worker.main.emit"), patch.object(ocr, "desktop_reader"),
+                  patch.object(ocr, "read_region", return_value=("118", 1.0, None, True))):
+                result = run(request, control)
+                self.assertEqual(result["total"], 1)  # Eight frames / six rounds down.
+                self.assertEqual([row["time"] for row in result["rows"]], [0])
+
+                # Simulate a checkpoint saved after one sample by a version that rounded up.
+                stop = iter([False, False, True])
+                saved = run(request, SimpleNamespace(stop_requested=lambda: next(stop)))
+                self.assertEqual(saved["savedSamples"], 1)
+                with Job(directory, saved["id"]) as job, job.db:
+                    job.db.execute("UPDATE job SET metadata = json_set(metadata, '$.total', 2)")
+                resumed = run({**request, "id": saved["id"]}, control)
+                self.assertEqual(resumed["total"], 2)
+                self.assertEqual([row["time"] for row in resumed["rows"]], [0, 6])
+
+    def test_whole_number_rate_uses_nearest_frames_across_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "fractional-fps.mp4"
+            fps = Fraction(299997, 10000)
+            encode(source, rate=fps)
+            request = {
+                "root": directory, "path": str(source), "size": [320, 180], "rate": 10,
+                "preset": "standard", "checkpointMinutes": 15, "showPreview": False,
+                "regions": [{"id": "1", "name": "Pulse", "box": [0, 0, 60, 50], "referenceTime": None}],
+            }
+            stop = iter([False, False, True])
+            control = SimpleNamespace(stop_requested=lambda: False)
+            with (patch("worker.main.emit"), patch.object(ocr, "desktop_reader"),
+                  patch.object(ocr, "read_region", return_value=("118", 1.0, None, True))):
+                saved = run(request, SimpleNamespace(stop_requested=lambda: next(stop)))
+                self.assertEqual((saved["savedSamples"], saved["total"]), (1, 3))
+                resumed = run({**request, "id": saved["id"]}, control)
+                self.assertEqual([round(row["time"] * float(fps)) for row in resumed["rows"]], [0, 3, 6])
+
+                result = run({**request, "rate": 12}, control)
+                self.assertEqual([round(row["time"] * float(fps)) for row in result["rows"]], [0, 2, 5])
+                result = run({**request, "rate": 30}, control)
+                self.assertEqual(result["savedSamples"], 8)
 
     def test_desktop_reader_initializes_medium_only_once(self):
         ocr.desktop_reader.cache_clear()

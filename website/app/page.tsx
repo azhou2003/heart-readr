@@ -2,7 +2,7 @@ import Image from "next/image";
 import Walkthrough from "./walkthrough";
 
 const repository = "https://github.com/azhou2003/heart-readr";
-const version = "0.1.3";
+const version = "0.1.4";
 const release = `${repository}/releases/tag/v${version}`;
 const downloads = `${repository}/releases/download/v${version}`;
 

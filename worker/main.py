@@ -327,15 +327,26 @@ class Controls:
         return (self.receive_control() or {}).get("stop") is True
 
 
-def settings(request, count, source_hash):
+def round_frame(value):
+    whole = math.floor(value)
+    return whole + (value - whole >= 0.5)
+
+
+def settings(request, count, source_hash, fps):
     if __package__:
         from .ocr import CUTOFF, DESKTOP_MODEL
     else:
         from ocr import CUTOFF, DESKTOP_MODEL
 
-    interval = request["interval"]
-    if type(interval) is not int or interval < 1:
-        raise ValueError("Choose a whole-number frame interval.")
+    if "rate" in request:
+        rate = request["rate"]
+        if type(rate) is not int or not 1 <= rate <= max(1, round_frame(fps)):
+            raise ValueError("Choose a supported whole-number sampling rate.")
+        interval = max(1, fps / rate)
+    else:
+        interval = request["interval"]
+        if type(interval) is not int or interval < 1:
+            raise ValueError("Choose a whole-number frame interval.")
     regions = request["regions"]
     validate_names([region["name"] for region in regions])
     if len({region["id"] for region in regions}) != len(regions):
@@ -348,12 +359,14 @@ def settings(request, count, source_hash):
         cutoff = CUTOFF[DESKTOP_MODEL][request["preset"]]
     except KeyError as error:
         raise ValueError("Choose a supported review preset.") from error
+    # Round half up, but always sample the first frame.
+    total = max(1, round_frame(count / interval))
     return {
-        **{key: request[key] for key in ("interval", "size", "preset",
-                                         "checkpointMinutes", "showPreview")},
+        **{key: request[key] for key in ("size", "preset", "checkpointMinutes", "showPreview")},
+        "interval": interval,
         "regions": [{**region, "name": region["name"].strip()} for region in regions],
         "kind": "video", "path": str(Path(request["path"]).resolve()), "fingerprint": source_hash,
-        "total": (count + interval - 1) // interval, "cutoff": cutoff, "model": DESKTOP_MODEL,
+        "total": total, "cutoff": cutoff, "model": DESKTOP_MODEL,
     }
 
 
@@ -366,13 +379,13 @@ def run(request, controls):
     root, path = request["root"], request["path"]
     with run_lock(root):
         with open_video(path) as (video, stream):
-            stamps, duration, _, _ = timeline(video, stream)
+            stamps, duration, fps, _ = timeline(video, stream)
             timeline_data = stamps, duration, stream.time_base
         if request.get("id"):
             job = Job(root, request["id"])
             prepared = None
         else:
-            meta = settings(request, len(stamps), fingerprint(path))
+            meta = settings(request, len(stamps), fingerprint(path), fps)
             prepared = {
                 region["id"]: tracking_reference(path, meta["size"], region["box"], region["referenceTime"])
                 for region in meta["regions"] if region["referenceTime"] is not None
@@ -439,7 +452,8 @@ def process(job, path, meta, next_sample, runtime, controls, timeline_data, prep
         return True
 
     stamps, duration, unit = timeline_data
-    start_index = min(next_sample * interval, len(stamps) - 1)
+    sample_index = round_frame(next_sample * interval)
+    start_index = min(sample_index, len(stamps) - 1)
     update = {"count": next_sample, "total": count, "fraction": next_sample / count,
               "remaining": duration - float((stamps[start_index] - stamps[0]) * unit), "eta": None}
     emit(progress=update)
@@ -451,7 +465,7 @@ def process(job, path, meta, next_sample, runtime, controls, timeline_data, prep
             if rid in runtime.get("tracking", {}):
                 trackers[rid].restore(runtime["tracking"][rid])
     if paused:
-        stamp = (stamps[(next_sample - 1) * interval] - stamps[0]) * unit
+        stamp = (stamps[round_frame((next_sample - 1) * interval)] - stamps[0]) * unit
         with open_video(path) as (video, stream):
             frame, _ = seek_frame(video, stream, float(stamp))
             if not correct(frame_image(frame), stamp, update):
@@ -474,7 +488,7 @@ def process(job, path, meta, next_sample, runtime, controls, timeline_data, prep
             if controls.stop_requested():
                 return checkpoint()
             stamp = (frame.pts - stamps[0]) * unit
-            if index == next_sample * interval:
+            if next_sample < count and index == sample_index:
                 image = frame_image(frame)
                 if list(image.size) != size:
                     raise ValueError("The source frame size changed.")
@@ -506,6 +520,7 @@ def process(job, path, meta, next_sample, runtime, controls, timeline_data, prep
                 evidence = jpeg_bytes(image) if any(row["reason"] for row in rows) else None
                 job.append(next_sample, source_stamp, rows, evidence)
                 next_sample += 1
+                sample_index = round_frame(next_sample * interval)
                 if meta["showPreview"]:
                     sampled_preview = (image, stamp, [{
                         "id": row["region"], "name": regions[row["region"]]["name"],

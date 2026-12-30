@@ -7,7 +7,7 @@ import { chooseVideo, deleteJob, documentationUrl, importCsv, inspectVideo, list
   type Region, type Settings, type Video } from "./desktop";
 import { JobReview } from "./review";
 import { Panel } from "./Panel";
-import { clock, defaultInterval, rateLabel, type Box } from "./video";
+import { clock, maxSamplingRate, rateLabel, sampledFrameCount, samplingInterval, type Box } from "./video";
 import mark from "../icon/heartreader-icon.png";
 import "./styles.css";
 
@@ -31,7 +31,8 @@ function App() {
   const [regions, setRegions] = useState<Region[]>([]);
   const [nextRegion, setNextRegion] = useState(1);
   const [drawing, setDrawing] = useState<string | null>(null);
-  const [intervalText, setInterval] = useState("1");
+  const [rate, setRate] = useState(1);
+  const [intervalText, setIntervalText] = useState("1");
   const [customInterval, setCustomInterval] = useState(false);
   const [preset, setPreset] = useState<Preset>("standard");
   const [checkpointMinutes, setCheckpointMinutes] = useState(15);
@@ -57,8 +58,9 @@ function App() {
   const canSeek = setup || !!pause;
   const interval = Number(intervalText);
   const validInterval = Number.isSafeInteger(interval) && interval >= 1;
-  const samples = video && validInterval ? Math.ceil(video.frames / interval) : 0;
-  const commonIntervals = video ? Math.min(Math.max(1, Math.ceil(video.fps)), 120) : 0;
+  const samples = video && (!customInterval || validInterval)
+    ? sampledFrameCount(video.frames, customInterval ? interval : samplingInterval(video.fps, rate)) : 0;
+  const commonRates = video ? Math.min(maxSamplingRate(video.fps), 120) : 0;
   const usedNames = regions.map(region => region.name.trim().toLowerCase());
   const namesValid = new Set(usedNames).size === usedNames.length &&
     usedNames.every(name => name && name !== "time_stamp_in_sec");
@@ -120,9 +122,10 @@ function App() {
       setNextRegion(1);
       setDrawing(null);
       setTracking(false);
-      const initial = defaultInterval(next.fps);
-      setInterval(String(initial));
-      setCustomInterval(initial > 120);
+      const initial = Math.min(5, maxSamplingRate(next.fps));
+      setRate(initial);
+      setIntervalText(String(Math.round(samplingInterval(next.fps, initial))));
+      setCustomInterval(false);
       setScreen("regions");
     } catch (issue) { setError(String(issue)); }
     finally { setBusy(false); }
@@ -251,7 +254,8 @@ function App() {
   function start() {
     if (busy || !video || !samples || !regions.length || !namesValid || seeking) return;
     void launch({
-      path: video.path, size: [video.first.width, video.first.height], interval, preset,
+      path: video.path, size: [video.first.width, video.first.height], preset,
+      ...(customInterval ? { interval } : { rate }),
       checkpointMinutes, showPreview, regions: regions.map(region => ({
         ...region, referenceTime: tracking ? region.referenceTime : null,
       })),
@@ -425,19 +429,19 @@ function App() {
                   {!namesValid && <p className="notice error" role="alert">Use distinct nonempty names other than time_stamp_in_sec.</p>}
                   <div className="actions"><button className="button secondary" disabled={busy || seeking}
                     onClick={() => setDrawing(drawing ? null : "new")}><BoxSelect /> {drawing ? "Cancel drawing" : "Draw region"}</button></div>
-                </Panel> : <Panel title="Run settings" subtitle={video.variable ? "Variable frame rate: rates are approximate. Export uses source timestamps." : "Sample at a whole-number frame interval."}>
-                  <label className="field">Sampling rate <select value={customInterval ? "custom" : interval}
+                </Panel> : <Panel title="Run settings" subtitle={video.variable ? "Variable frame rate: rates are approximate. Export uses source timestamps." : "Samples use the nearest source frame."}>
+                  <label className="field">Sampling rate <select value={customInterval ? "custom" : rate}
                     onChange={event => {
                       setCustomInterval(event.target.value === "custom");
-                      if (event.target.value !== "custom") setInterval(event.target.value);
+                      if (event.target.value !== "custom") setRate(Number(event.target.value));
                     }}>
-                    {Array.from({ length: commonIntervals }, (_, index) => index + 1).map(every =>
-                      <option key={every} value={every}>{rateLabel(video.fps, every, video.variable)}</option>)}
+                    {Array.from({ length: commonRates }, (_, index) => index + 1).map(option =>
+                      <option key={option} value={option}>{rateLabel(video.fps, option, video.variable)}</option>)}
                     <option value="custom">Custom frame interval</option>
                   </select></label>
                   {customInterval && <label className="field">Frames per sample
-                    <input type="number" step="1" min={1} value={intervalText} onChange={event => setInterval(event.target.value)} aria-invalid={!validInterval} />
-                    <small>{validInterval ? rateLabel(video.fps, interval, video.variable) : "Enter a positive whole number."}</small>
+                    <input type="number" step="1" min={1} value={intervalText} onChange={event => setIntervalText(event.target.value)} aria-invalid={!validInterval} />
+                    {!validInterval && <small>Enter a positive whole number.</small>}
                   </label>}
                   <label className="field">Review preset <select value={preset} onChange={event => setPreset(event.target.value as Preset)}>
                     <option value="lenient">Lenient</option><option value="standard">Standard</option><option value="strict">Strict</option>
@@ -452,7 +456,7 @@ function App() {
                   <label className="check-field"><input type="checkbox" checked={showPreview} onChange={event => setShowPreview(event.target.checked)} /> Show sampled frames during OCR</label>
                 </Panel>}
                 <div className="inspector-footer"><div><strong>{regions.length} {regions.length === 1 ? "region" : "regions"}</strong>
-                  <small>{samples ? `${samples.toLocaleString()} sampled frames` : "Choose a valid interval"}</small></div>
+                  <small>{samples ? `${samples.toLocaleString()} sampled ${samples === 1 ? "frame" : "frames"}` : "Choose a valid interval"}</small></div>
                   <button className="button primary" disabled={!regions.length || !namesValid || !samples || seeking || busy || !!drawing} onClick={start}><Play /> Run OCR</button>
                 </div>
               </> : <>

@@ -1,15 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultInterval, makeBox, rateLabel, sourcePoint } from "./video.ts";
+import { makeBox, maxSamplingRate, rateLabel, sampledFrameCount, samplingInterval, sourcePoint } from "./video.ts";
 
-test("sampling uses whole frame intervals without rounding FPS", () => {
-  assert.equal(defaultInterval(30), 6);
-  assert.equal(defaultInterval(24), 5);
-  assert.equal(defaultInterval(30000 / 1001), 6);
-  assert.equal(defaultInterval(4), 1);
-  assert.equal(defaultInterval(60), 12);
-  assert.match(rateLabel(24, 5, false), /^4.8 readings\/sec · every 5 frames$/);
-  assert.match(rateLabel(30000 / 1001, 6, true), /^≈ 4.995 readings\/sec · every 6 frames$/);
+test("sampling offers whole-number rates using the original source FPS", () => {
+  assert.equal(maxSamplingRate(29.9997), 30);
+  assert.equal(samplingInterval(29.9997, 30), 1);
+  assert.equal(samplingInterval(29.9997, 5), 29.9997 / 5);
+  assert.equal(rateLabel(30, 5, false), "5 readings/sec · every 6 frames");
+  assert.equal(rateLabel(24, 5, false), "5 readings/sec");
+  assert.equal(rateLabel(29.9997, 5, true), "≈ 5 readings/sec");
+  assert.equal(rateLabel(29.9997, 30, false), "≈ 30 readings/sec · every frame");
+  assert.equal(sampledFrameCount(14, samplingInterval(29.9997, 5)), 2);
+});
+
+test("sample totals round to the nearest whole frame with a minimum of one", () => {
+  assert.equal(sampledFrameCount(8, 2), 4);
+  assert.equal(sampledFrameCount(8, 3), 3);
+  assert.equal(sampledFrameCount(8, 6), 1);
+  assert.equal(sampledFrameCount(8, 16), 1);
+  assert.equal(sampledFrameCount(1, 10), 1);
+  assert.equal(sampledFrameCount(10, 4), 3);
 });
 
 test("portrait video rejects padded starts and clamps a reverse drag at the image edge", () => {

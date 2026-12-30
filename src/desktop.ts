@@ -18,9 +18,9 @@ export const documentationUrl = "https://heartreadr.anjiezhou.dev";
 
 export type Settings = {
   path: string; regions: (RegionName & { box: Box; referenceTime: number | null })[];
-  size: [number, number]; interval: number; preset: Preset;
+  size: [number, number]; preset: Preset;
   checkpointMinutes: number; showPreview: boolean;
-};
+} & ({ rate: number } | { interval: number });
 export type TrackingPause = { sample: number; region: string; name: string; box: Box; frame: Frame; error?: string };
 export type Progress = {
   count: number; total: number; fraction: number; remaining: number; eta: number | null;
