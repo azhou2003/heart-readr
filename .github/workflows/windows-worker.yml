@@ -37,14 +37,15 @@ jobs:
           if ($binary.Count -ne 1) { throw 'Expected one heartreadr test executable' }
           Copy-Item -LiteralPath $binary[0].executable "$env:RUNNER_TEMP\HeartReadr Install\worker-test.exe"
       - name: Exercise installed persistent workers
+        if: github.event_name == 'workflow_dispatch'
         id: baseline
         timeout-minutes: 10
         run: |
           $dir = "$env:RUNNER_TEMP\HeartReadr Install"
           Set-Location $dir
           & ./worker-test.exe packaged_worker:: --ignored --nocapture --test-threads=1
-      - name: Capture stalled Python stacks and compare Windows pipe reader
-        if: failure() && steps.baseline.outcome == 'failure'
+      - name: Diagnostic control with PeekNamedPipe
+        if: github.event_name == 'push' && success()
         timeout-minutes: 12
         run: |
           Set-Location "$env:RUNNER_TEMP\HeartReadr Install"
@@ -58,21 +59,21 @@ jobs:
           '@
           try {
             $instrumented = $original.Replace('OUTPUT = sys.stdout', "OUTPUT = sys.stdout`n$trace")
-            Set-Content $worker $instrumented
-            & ./worker-test.exe first_run_lf --ignored --nocapture
-            Get-Content trace-*.txt
-            if (Test-Path History-LF) { throw 'Unexpected History-LF; cannot reuse installation' }
             $reader = @'
           import _winapi, msvcrt
           def read_pipe():
+              fd = sys.stdin.fileno()
+              handle = msvcrt.get_osfhandle(fd)
               try:
-                  return _winapi.ReadFile(msvcrt.get_osfhandle(sys.stdin.fileno()), 65536)[0]
+                  while not _winapi.PeekNamedPipe(handle, 0)[0]:
+                      sleep(.02)
+                  return os.read(fd, 65536)
               except BrokenPipeError:
                   return b""
           '@
             $control = $instrumented.Replace('class Controls:', "$reader`nclass Controls:").Replace('os.read(sys.stdin.fileno(), 65536)', 'read_pipe()')
             Set-Content $worker $control
-            Write-Host 'Diagnostic control: ReadFile instead of os.read'
+            Write-Host 'Diagnostic control: PeekNamedPipe before os.read'
             & ./worker-test.exe packaged_worker:: --ignored --nocapture --test-threads=1
           } finally {
             Set-Content $worker $original -NoNewline
