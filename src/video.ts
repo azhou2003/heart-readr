@@ -35,15 +35,23 @@ export function makeBox(start: Point, end: Point): Box {
   ];
 }
 
-export function defaultInterval(fps: number): number {
-  const lower = Math.max(1, Math.floor(fps / 5));
-  const upper = lower + 1;
-  return Math.abs(fps / lower - 5) <= Math.abs(fps / upper - 5) ? lower : upper;
+export function maxSamplingRate(fps: number): number {
+  return Math.max(1, Math.round(fps));
 }
 
-export function rateLabel(fps: number, interval: number, approximate: boolean): string {
-  const rate = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6 }).format(fps / interval);
-  return `${approximate ? "≈ " : ""}${rate} readings/sec · every ${interval === 1 ? "frame" : `${interval} frames`}`;
+export function samplingInterval(fps: number, rate: number): number {
+  return Math.max(1, fps / rate);
+}
+
+export function sampledFrameCount(frames: number, interval: number): number {
+  return Math.max(1, Math.round(frames / interval));
+}
+
+export function rateLabel(fps: number, rate: number, variable: boolean): string {
+  const interval = samplingInterval(fps, rate);
+  const cadence = interval === 1 ? " · every frame"
+    : Number.isInteger(interval) ? ` · every ${interval} frames` : "";
+  return `${variable || rate > fps ? "≈ " : ""}${rate} ${rate === 1 ? "reading" : "readings"}/sec${cadence}`;
 }
 
 export function clock(seconds: number): string {
