@@ -22,7 +22,6 @@ export default function Home() {
         <div className="wrap header-inner">
           <Brand size={35} />
           <nav aria-label="Main navigation">
-            <a href="#overview">Overview</a>
             <a href="#walkthrough">Walkthrough</a>
             <a href="#install">Install</a>
             <a href="#faq">FAQ</a>
@@ -38,9 +37,8 @@ export default function Home() {
         <section className="hero" aria-labelledby="hero-title">
           <div className="wrap hero-layout">
             <div className="hero-copy">
-              <p className="kicker hero-tag">Desktop video OCR</p>
-              <h1 id="hero-title">Your video.<br /><em>Now in numbers.</em></h1>
-              <p className="lede">Turn the numbers in a recording into a timestamped CSV. Select the displays, let HeartReadr read them, and review anything it flags.</p>
+              <h1 id="hero-title">From Video<br /><em>to Data</em></h1>
+              <p className="lede">Extract numeric readings from a recording and save them as a timestamped CSV.</p>
               <div className="actions">
                 <a className="button primary" href="#install">Get HeartReadr <span aria-hidden="true">↓</span></a>
                 <a className="button secondary" href="#walkthrough">See how it works <span aria-hidden="true">↘</span></a>
@@ -49,42 +47,20 @@ export default function Home() {
             </div>
             <figure className="hero-art">
               <Image src="/previews/select.webp" width={1440} height={975} preload
-                sizes="(max-width: 760px) 90vw, 550px" alt="HeartReadr with two numeric displays selected in a sample video." />
-              <figcaption><span>01 / SOURCE VIDEO</span><span>HEARTREADR DESKTOP</span></figcaption>
+                sizes="(max-width: 760px) calc(100vw - 36px), (max-width: 1252px) 55vw, 660px"
+                alt="HeartReadr with two numeric displays selected in a sample video." />
             </figure>
           </div>
         </section>
 
-        <section id="overview" className="section">
-          <div className="wrap">
-            <div className="section-heading">
-              <p className="kicker">01 / Overview</p>
-              <h2>Make a recording useful as data.</h2>
-              <p>HeartReadr reads numeric displays in local video. Pick one region or several, and line up their readings on the same timeline.</p>
-            </div>
-            <div className="features">
-              <article><span className="feature-icon" aria-hidden="true">▣</span><h3>Choose what to read</h3><p>Open an MP4 or MOV and draw a box around each display you want to capture.</p></article>
-              <article><span className="feature-icon" aria-hidden="true">⌁</span><h3>Read at your pace</h3><p>Choose a sampling rate and see progress while HeartReadr reads the selected regions on your computer.</p></article>
-              <article><span className="feature-icon" aria-hidden="true">✓</span><h3>Check, then export</h3><p>Inspect flagged source frames, correct readings as needed, and save a timestamped CSV.</p></article>
-            </div>
-          </div>
-        </section>
-
         <section id="walkthrough" className="section walkthrough">
-          <div className="wrap">
-            <div className="section-heading">
-              <p className="kicker">02 / Walkthrough</p>
-              <h2>From open to exported.</h2>
-              <p>Watch four short, silent clips of HeartReadr processing a sample recording. One display briefly goes blank, so you can see what happens when a reading needs review.</p>
-            </div>
-            <Walkthrough />
-          </div>
+          <Walkthrough />
         </section>
 
         <section id="install" className="section">
           <div className="wrap">
             <div className="section-heading">
-              <p className="kicker">03 / Install</p>
+              <p className="kicker">Install</p>
               <h2>Get HeartReadr.</h2>
               <p>Download v{version} for your desktop. Python and the OCR runtime are included; the first OCR run downloads the model.</p>
             </div>
@@ -109,7 +85,7 @@ export default function Home() {
         <section id="faq" className="section">
           <div className="wrap">
             <div className="section-heading">
-              <p className="kicker">04 / FAQ</p>
+              <p className="kicker">FAQ</p>
               <h2>Good to know.</h2>
             </div>
             <div className="questions">
