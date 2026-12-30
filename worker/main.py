@@ -354,9 +354,9 @@ def run(request, controls):
 
 def process(job, path, meta, next_sample, runtime, controls, timeline_data, prepared=None):
     if __package__:
-        from .ocr import CUTOFF, DESKTOP_MODEL, desktop_reader, read_region
+        from .ocr import CUTOFF, DESKTOP_MODEL, desktop_reader, read_region, validate_neighbors
     else:
-        from ocr import CUTOFF, DESKTOP_MODEL, desktop_reader, read_region
+        from ocr import CUTOFF, DESKTOP_MODEL, desktop_reader, read_region, validate_neighbors
 
     interval, size, count = meta["interval"], meta["size"], meta["total"]
     cutoff = meta.get("cutoff", CUTOFF[DESKTOP_MODEL][meta["preset"]])
@@ -426,6 +426,7 @@ def process(job, path, meta, next_sample, runtime, controls, timeline_data, prep
     reader = desktop_reader()
     saved_at = updated = started
     first_sample = next_sample
+    recent = job.recent_samples(next_sample)
     sampled_preview = None
     with open_video(path) as (video, stream):
         decoded = 0
@@ -458,6 +459,13 @@ def process(job, path, meta, next_sample, runtime, controls, timeline_data, prep
                     if tracker and tracker.lost(stamp, not uncertain, detected) and next_sample + 1 < count:
                         paused.append(rid)
                 source_stamp = f"{float(frame.pts * unit):.12f}".rstrip("0").rstrip(".")
+                current = {row["region"]: row for row in rows}
+                if recent and float(source_stamp) - recent[-1][0] <= 1:
+                    previous = recent[-1][1]
+                    earlier = recent[0][1] if len(recent) == 2 and recent[1][0] - recent[0][0] <= 1 else {}
+                    if validate_neighbors(earlier, previous, current, meta["preset"], cutoff):
+                        job.update_agreement(next_sample - 1, list(previous.values()))
+                recent = recent[-1:] + [(float(source_stamp), current)]
                 evidence = jpeg_bytes(image) if any(row["reason"] for row in rows) else None
                 job.append(next_sample, source_stamp, rows, evidence)
                 next_sample += 1
