@@ -1,10 +1,8 @@
 import Image from "next/image";
 import Walkthrough from "./walkthrough";
+import { latestDownloads, repository } from "./releases";
 
-const repository = "https://github.com/azhou2003/heart-readr";
-const version = "0.1.4";
-const release = `${repository}/releases/tag/v${version}`;
-const downloads = `${repository}/releases/download/v${version}`;
+export const revalidate = 300;
 
 function Brand({ size }: { size: number }) {
   return (
@@ -14,7 +12,8 @@ function Brand({ size }: { size: number }) {
   );
 }
 
-export default function Home() {
+export default async function Home() {
+  const { version, release, mac, windows } = await latestDownloads();
   return (
     <>
       <a className="skip" href="#main">Skip to content</a>
@@ -69,13 +68,13 @@ export default function Home() {
                 <p className="kicker">Apple silicon · macOS 15+</p>
                 <h3>macOS</h3>
                 <ol><li>Download and open the DMG.</li><li>Copy the entire <strong>HeartReadr</strong> folder to a location you can write to, such as Applications in your home folder.</li><li>Open <strong>HeartReadr.app</strong> from the copied folder.</li></ol>
-                <a className="button primary" href={`${downloads}/HeartReadr-${version}-macos-arm64.dmg`}>Download DMG <span aria-hidden="true">↓</span></a>
+                <a className="button primary" href={mac}>Download DMG <span aria-hidden="true">↓</span></a>
               </article>
               <article className="install-card">
                 <p className="kicker">x64 · Windows 10 &amp; 11</p>
                 <h3>Windows</h3>
                 <ol><li>Download and run the x64 setup file.</li><li>Follow the setup prompts. HeartReadr installs for the current user.</li><li>Open <strong>HeartReadr</strong> from Start.</li></ol>
-                <a className="button primary" href={`${downloads}/HeartReadr-${version}-windows-x64-setup.exe`}>Download setup <span aria-hidden="true">↓</span></a>
+                <a className="button primary" href={windows}>Download setup <span aria-hidden="true">↓</span></a>
               </article>
               <p className="release-note">v{version} may show an OS security prompt. See the <a href={release}>release notes</a> for first-launch steps and platform verification status.</p>
             </div>
