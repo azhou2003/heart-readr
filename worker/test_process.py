@@ -6,11 +6,108 @@ from unittest.mock import patch
 
 from worker import ocr
 from worker.jobs import Job
-from worker.main import Controls, open_video, process, timeline
+from worker.main import Controls, open_video, process, run, timeline
 from worker.test_worker import encode
 
 
 class ProcessingTests(unittest.TestCase):
+    def test_agreement_requires_exact_independent_matches_and_standard_preset(self):
+        def candidate(value="82", score=1.0, reason=None):
+            return {"candidate": value, "confidence": score, "reason": reason,
+                    "status": "pending" if reason else "accepted", "value": None if reason else value}
+
+        strong = candidate()
+        weak = candidate(score=.99995, reason="Low confidence")
+        for before, middle, after, preset in [
+            (strong, weak, strong, "strict"),
+            (strong, weak, candidate("82.0"), "standard"),
+            (strong, weak, weak, "standard"),
+            (weak, weak, strong, "standard"),
+            (candidate(score=.99995), weak, strong, "standard"),
+            (strong, candidate(score=.99989, reason="Low confidence"), strong, "standard"),
+            (strong, candidate(score=None, reason="Low confidence"), strong, "standard"),
+            (strong, candidate(reason="Tracking uncertain"), strong, "standard"),
+            (strong, candidate(reason="Multiple readings"), strong, "standard"),
+            (strong, candidate(reason="Malformed reading"), strong, "standard"),
+            (strong, candidate(reason="Sudden change"), strong, "standard"),
+        ]:
+            with self.subTest(before=before, middle=middle, after=after, preset=preset):
+                cutoff = ocr.CUTOFF[ocr.DESKTOP_MODEL][preset]
+                previous = {"a": middle.copy()}
+                self.assertFalse(ocr.validate_neighbors({"a": before}, previous, {"a": after.copy()}, preset, cutoff))
+                self.assertEqual(previous["a"], middle)
+
+    def test_jump_boundaries_and_pending_reference(self):
+        for a, b, reason, expected in [
+            ("120", "20", "Low confidence", True),
+            ("20", "120", None, True),
+            ("-2.0", "-1.0", None, True),
+            ("-2.0", "-1.01", None, False),
+            ("0", "0.0", None, False),
+            ("1", "-1", None, True),
+            ("80", "18", "Tracking uncertain", False),
+        ]:
+            with self.subTest(a=a, b=b, reason=reason):
+                previous = {"a": {"candidate": a, "confidence": .99995, "reason": reason,
+                                  "status": "pending" if reason else "accepted"}}
+                row = {"candidate": b, "reason": None, "value": b, "status": "accepted"}
+                ocr.validate_neighbors({}, previous, {"a": row}, "strict", .999995)
+                self.assertEqual(row["reason"], "Sudden change" if expected else None)
+                self.assertEqual(row["value"], None if expected else b)
+
+    def test_neighbor_validation_across_resume_and_shared_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "neighbors.mp4"
+            encode(source)
+            request = {
+                "root": directory, "path": str(source), "size": [320, 180], "interval": 1,
+                "preset": "standard", "checkpointMinutes": 15, "showPreview": False,
+                "regions": [
+                    {"id": "1", "name": "Pulse", "box": [0, 0, 60, 50], "referenceTime": None},
+                    {"id": "2", "name": "Other", "box": [80, 0, 140, 50], "referenceTime": None},
+                ],
+            }
+            strong = ("118", 1.0, None, True)
+            weak = ("118", .99995, "Low confidence", True)
+            jump = ("18", 1.0, None, True)
+            blank = (None, None, "No reading", False)
+            pulse = [strong, weak, strong, weak, strong, jump, strong, weak]
+            other = [strong, blank, strong, strong, strong, strong, strong, strong]
+            readings = [item for pair in zip(pulse, other) for item in pair]
+            stop = iter([False, False, False, True])
+            with (patch("worker.main.emit"), patch.object(ocr, "desktop_reader"),
+                  patch.object(ocr, "read_region", side_effect=readings)):
+                saved = run(request, SimpleNamespace(stop_requested=lambda: next(stop)))
+                self.assertEqual(saved["savedSamples"], 2)
+                result = run({**request, "id": saved["id"]}, SimpleNamespace(stop_requested=lambda: False))
+            rows = result["rows"][::2]
+            self.assertEqual(result["pending"], 3)
+            self.assertEqual([r["value"] for r in rows], ["118"] * 5 + [None, "118", None])
+            self.assertEqual(rows[1]["confidence"], .99995)
+            self.assertTrue(rows[1]["hasFrame"])  # Other still needs review.
+            self.assertFalse(rows[3]["hasFrame"])
+            self.assertEqual(rows[5]["reason"], "Sudden change")
+            self.assertEqual(rows[5]["candidate"], "18")
+            self.assertTrue(rows[5]["hasFrame"])
+            self.assertEqual(rows[7]["reason"], "Low confidence")
+            self.assertEqual(result["rows"][11]["status"], "accepted")
+
+    def test_sparse_samples_do_not_corroborate_or_flag_jumps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "sparse.mp4"
+            encode(source, rate=1)
+            request = {
+                "root": directory, "path": str(source), "size": [320, 180], "interval": 2,
+                "preset": "standard", "checkpointMinutes": 15, "showPreview": False,
+                "regions": [{"id": "1", "name": "Pulse", "box": [0, 0, 60, 50], "referenceTime": None}],
+            }
+            strong = ("118", 1.0, None, True)
+            readings = [strong, ("118", .99995, "Low confidence", True), strong, ("18", 1.0, None, True)]
+            with (patch("worker.main.emit"), patch.object(ocr, "desktop_reader"),
+                  patch.object(ocr, "read_region", side_effect=readings)):
+                result = run(request, SimpleNamespace(stop_requested=lambda: False))
+            self.assertEqual([r["reason"] for r in result["rows"]], [None, "Low confidence", None, None])
+
     def test_desktop_reader_initializes_medium_only_once(self):
         ocr.desktop_reader.cache_clear()
         self.addCleanup(ocr.desktop_reader.cache_clear)

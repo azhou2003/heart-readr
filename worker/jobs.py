@@ -92,6 +92,18 @@ class Job:
         self.db.execute("INSERT INTO samples VALUES (?, ?, ?, ?)",
                         (sample, stamp, json.dumps(readings), frame))
 
+    def recent_samples(self, next_sample):
+        return [(float(stamp), {row["region"]: row for row in json.loads(readings)})
+                for stamp, readings in self.db.execute(
+                    "SELECT stamp, readings FROM samples WHERE sample >= ? AND sample < ? ORDER BY sample",
+                    (next_sample - 2, next_sample))]
+
+    def update_agreement(self, sample, readings):
+        # Keep the shared review frame if another region still needs it.
+        pending = any(row["status"] == "pending" for row in readings)
+        self.db.execute("""UPDATE samples SET readings=?, frame=CASE WHEN ? THEN frame ELSE NULL END
+                           WHERE sample=?""", (json.dumps(readings), pending, sample))
+
     def checkpoint(self, next_sample, runtime, complete=False):
         self.db.execute("UPDATE job SET complete=?, next_sample=?, runtime=?",
                         (complete, next_sample, json.dumps(runtime)))

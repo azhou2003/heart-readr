@@ -1,5 +1,6 @@
 import math
 import os
+from decimal import Decimal
 from functools import cache
 
 import numpy as np
@@ -78,3 +79,55 @@ def read_region(reader, image, box, cutoff):
     else:
         reason = None
     return candidate, confidence, reason, True
+
+
+def _large_change(a, b):
+    # Symmetric so a lost digit and an extra digit get the same treatment.
+    x, y = Decimal(a), Decimal(b)
+    return x != y and 2 * abs(x - y) >= max(abs(x), abs(y))
+
+
+def _corroborated(prior, middle, text, cutoff):
+    # The current reading has already cleared the preset. Require an independent
+    # pass on the other side as well, so promotions cannot propagate.
+    return (
+        middle["reason"] == "Low confidence"
+        and middle["confidence"] is not None
+        and .9999 <= middle["confidence"] < cutoff
+        and prior is not None
+        and prior["status"] == "accepted"
+        and prior["confidence"] >= cutoff
+        and prior["candidate"] == middle["candidate"] == text
+    )
+
+
+def validate_neighbors(earlier, previous, current, preset, cutoff):
+    """Flag jumps in current and return whether previous gained an acceptance.
+
+    Arguments are consecutive samples within one second of each other, keyed
+    by region. Only the middle sample can gain acceptance from agreement.
+    """
+    changed = False
+    for rid, row in current.items():
+        left = previous.get(rid)
+        if not left or row["reason"] is not None:
+            continue
+        prior = earlier.get(rid)
+        text = row["candidate"]
+        if preset == "standard" and _corroborated(prior, left, text, cutoff):
+            left.update(status="accepted", reason=None, value=text)
+            changed = True
+            continue
+
+        # A borderline numeric candidate can expose a lost digit, but don't
+        # flag the return to the prior accepted level after one suspect sample.
+        if left["reason"] not in (None, "Low confidence", "Sudden change"):
+            continue
+        if left["confidence"] is None or left["confidence"] < CUTOFF[DESKTOP_MODEL]["lenient"]:
+            continue
+        if left["status"] == "pending" and prior and prior["status"] == "accepted":
+            if not _large_change(prior["candidate"], text):
+                continue
+        if _large_change(left["candidate"], text):
+            row.update(status="pending", reason="Sudden change", value=None)
+    return changed

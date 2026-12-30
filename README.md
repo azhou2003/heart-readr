@@ -12,6 +12,8 @@ HeartReadr turns numbers on displays in a video into a timestamped CSV.
 
 Videos stay on your computer. Supported codecs are H.264 and H.265 (HEVC).
 
+When samples are at most a second apart, HeartReadr flags large jumps in a region for review. On Standard, it can also accept a borderline reading if the samples immediately before and after it independently pass the confidence threshold and match its text exactly. It never replaces a reading with a neighboring value.
+
 ## Run locally
 
 For the desktop app, install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), Node.js 20+, and Python 3.11–3.13. Run these commands from the repository root.
