@@ -11,6 +11,8 @@ from worker import ocr
 from worker.jobs import Job
 from worker.main import Controls, open_video, process, run, timeline
 from worker.test_worker import encode
+from worker.test_tracking import display_frame
+from worker.tracking import RegionTracker
 
 
 class ProcessingTests(unittest.TestCase):
@@ -33,6 +35,7 @@ class ProcessingTests(unittest.TestCase):
                 tracker.box = box
                 tracker.snapshot.return_value = {"box": box, "misses": 7}
                 tracker.locate.side_effect = [box] + [None] * 7
+                tracker.confirm_last_box.return_value = False
                 result = run(request, SimpleNamespace(stop_requested=lambda: False))
             self.assertEqual([call.args[2] for call in read.call_args_list], [box] * 8)
             self.assertFalse(any("pause" in call.kwargs["progress"] for call in emit.call_args_list))
@@ -41,6 +44,31 @@ class ProcessingTests(unittest.TestCase):
             self.assertEqual(last["reason"], "Tracking uncertain")
             self.assertEqual(last["candidate"], "82")
             self.assertIsNone(last["value"])
+
+    def test_clear_readings_recover_last_box_after_loss(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "tracked.mp4"
+            encode(source, rate=1)
+            image, box = display_frame(60, 50, "82")
+            tracker = RegionTracker(image, box, Fraction(0))
+            request = {
+                "root": directory, "path": str(source), "size": [320, 180], "interval": 1,
+                "preset": "standard", "checkpointMinutes": 15, "showPreview": False,
+                "regions": [{"id": "1", "name": "Pulse", "box": list(box), "referenceTime": 0}],
+            }
+            strong = ("82", .95, None, "82")
+            weak = ("82", .94, "Low confidence", "82")
+            blank = (None, None, "No reading", None)
+            with (patch("worker.main.emit"), patch.object(ocr, "desktop_reader"),
+                  patch("worker.main.tracking_reference", return_value=tracker),
+                  patch.object(ocr, "read_region", side_effect=[
+                      strong, blank, strong, weak, strong, strong, ("83", .99, None, "83"), blank])):
+                result = run(request, SimpleNamespace(stop_requested=lambda: False))
+            rows = result["rows"]
+            self.assertEqual([row["trackingUncertain"] for row in rows],
+                             [False, True, True, True, True, False, False, True])
+            self.assertEqual([row["value"] for row in rows[5:7]], ["82", "83"])
+            self.assertEqual(result["pending"], 5)
 
     def test_standard_confidence_boundary(self):
         image = Image.new("L", (64, 64))
