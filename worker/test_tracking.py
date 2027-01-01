@@ -37,27 +37,17 @@ class TrackingTests(unittest.TestCase):
         moved, _ = display_frame(103, 50, "123")
         self.assertEqual(tracker.locate(moved, Fraction(1)), (120, 64, 193, 110))
 
-    def test_pause_only_after_acquisition_and_both_loss_thresholds(self):
-        image, box = display_frame(60, 50, "123")
-        tracker = RegionTracker(image, box, Fraction(10))
-        self.assertFalse(tracker.lost(Fraction(0), True, True))
-        for stamp in (1, 4, 9, 10, 16):
-            self.assertFalse(tracker.lost(Fraction(stamp), False, False))
-        self.assertFalse(tracker.lost(Fraction(17), True, True))
-        for stamp in (18, 19, 20, 22):
-            self.assertFalse(tracker.lost(Fraction(stamp), False, False))
-        self.assertFalse(tracker.lost(Fraction(23), False, True))  # any detected text breaks the streak
-        self.assertFalse(tracker.lost(Fraction(24), False, False))
-        self.assertFalse(tracker.lost(Fraction(30), False, False))  # six seconds, only two samples
-        self.assertTrue(tracker.lost(Fraction(31), False, False))
-
-    def test_partial_occlusion_does_not_trigger_a_pause_when_text_returns(self):
+    def test_holds_last_box_through_long_loss_and_resume(self):
         image, box = display_frame(60, 50, "123")
         tracker = RegionTracker(image, box, Fraction(0))
-        self.assertFalse(tracker.lost(Fraction(0), True, True))
-        for stamp in (1, 2, 3, 4, 5):
-            self.assertFalse(tracker.lost(Fraction(stamp), False, False))
-        self.assertFalse(tracker.lost(Fraction(6), True, True))
-        for stamp in (7, 8, 9, 10, 11):
-            self.assertFalse(tracker.lost(Fraction(stamp), False, False))
-        self.assertTrue(tracker.lost(Fraction(12), False, False))
+        moved, last_box = display_frame(80, 43, "456")
+        self.assertEqual(tracker.locate(moved, Fraction(1)), last_box)
+        hidden, _ = display_frame(0, 0, None)
+        for stamp in range(2, 15):
+            self.assertIsNone(tracker.locate(hidden, Fraction(stamp)))
+            self.assertEqual(tracker.box, last_box)
+        resumed = RegionTracker(image, box, Fraction(0))
+        resumed.restore(tracker.snapshot())
+        self.assertEqual(resumed.box, last_box)
+        returned, new_box = display_frame(160, 44, "789")
+        self.assertEqual(resumed.locate(returned, Fraction(15)), new_box)

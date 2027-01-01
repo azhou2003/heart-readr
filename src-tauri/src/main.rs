@@ -24,7 +24,6 @@ use tokio::{
 struct RunControl {
     input: Option<Arc<Mutex<ChildStdin>>>,
     token: u64,
-    paused_at: Option<(u64, String)>,
     stopping: bool,
 }
 
@@ -149,7 +148,6 @@ impl Worker {
         &mut self,
         request: Value,
         on_progress: Option<&Channel<Value>>,
-        control: Option<&Mutex<RunControl>>,
     ) -> Result<Value, String> {
         send(&self.input, request).await?;
         while let Some(line) = self
@@ -161,11 +159,6 @@ impl Worker {
             let message: Value = serde_json::from_str(&line)
                 .map_err(|err| format!("Invalid response from the Python worker: {err}"))?;
             if let Some(update) = message.get("progress") {
-                if let Some(control) = control {
-                    control.lock().await.paused_at = update["pause"]["sample"]
-                        .as_u64()
-                        .zip(update["pause"]["region"].as_str().map(str::to_owned));
-                }
                 if let Some(channel) = on_progress {
                     channel
                         .send(update.clone())
@@ -199,7 +192,7 @@ fn worker_result(mut message: Value) -> Result<Value, String> {
 
 async fn worker(request: Value, on_progress: Option<&Channel<Value>>) -> Result<Value, String> {
     let mut worker = Worker::spawn(false)?;
-    let result = worker_result(worker.request(request, on_progress, None).await?);
+    let result = worker_result(worker.request(request, on_progress).await?);
     let status = worker.child.wait().await.map_err(|err| err.to_string())?;
     if !status.success() && result.is_ok() {
         return Err(format!("The Python worker exited unexpectedly: {status}"));
@@ -349,9 +342,7 @@ async fn run_ocr(
         token,
         ..RunControl::default()
     };
-    let result = worker
-        .request(request, Some(&on_progress), Some(&control))
-        .await;
+    let result = worker.request(request, Some(&on_progress)).await;
     *control.lock().await = RunControl::default();
     if result.is_ok() {
         *session = Some(worker);
@@ -360,38 +351,17 @@ async fn run_ocr(
 }
 
 #[tauri::command]
-async fn correct_region(
-    mut correction: Value,
-    control: State<'_, Mutex<RunControl>>,
-) -> Result<(), String> {
+async fn stop_run(control: State<'_, Mutex<RunControl>>) -> Result<(), String> {
     let mut control = control.lock().await;
-    if !correction.is_object() {
-        return Err("Invalid OCR control request.".into());
-    }
     if control.stopping {
         return Err("The run is already saving its checkpoint.".into());
-    }
-    let stop = correction["stop"].as_bool() == Some(true);
-    if !stop {
-        let target = correction["sample"]
-            .as_u64()
-            .zip(correction["region"].as_str());
-        let paused = control
-            .paused_at
-            .as_ref()
-            .map(|(sample, region)| (*sample, region.as_str()));
-        if target.is_none() || paused != target {
-            return Err("The run is no longer waiting for this correction.".into());
-        }
     }
     let input = control
         .input
         .as_ref()
         .ok_or("The OCR worker is no longer running.")?;
-    correction["runToken"] = json!(control.token);
-    send(input, correction).await?;
-    control.paused_at = None;
-    control.stopping = stop;
+    send(input, json!({"runToken": control.token, "stop": true})).await?;
+    control.stopping = true;
     Ok(())
 }
 
@@ -424,7 +394,7 @@ fn main() {
             play_preview,
             stop_preview,
             run_ocr,
-            correct_region,
+            stop_run,
             jobs
         ])
         .run(tauri::generate_context!())

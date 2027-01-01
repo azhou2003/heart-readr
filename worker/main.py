@@ -415,41 +415,13 @@ def process(job, path, meta, next_sample, runtime, controls, timeline_data, prep
         rid: {"box": region["box"], "time": region["referenceTime"]}
         for rid, region in regions.items() if region["referenceTime"] is not None
     })
-    paused = runtime.get("paused", [])
     trackers = prepared if prepared is not None else {}
 
     def checkpoint(complete=False):
-        job.checkpoint(next_sample, {"references": references, "paused": paused, "tracking": {
+        job.checkpoint(next_sample, {"references": references, "tracking": {
             rid: tracker.snapshot() for rid, tracker in trackers.items()
         }}, complete)
         return job.load() if complete else job.summary()
-
-    def correct(image, stamp, update):
-        while paused:
-            rid = paused[0]
-            pause = {"sample": next_sample - 1, "region": rid, "name": regions[rid]["name"],
-                     "box": trackers[rid].box, "frame": {
-                         "time": float(stamp), "width": size[0], "height": size[1],
-                         "image": jpeg(image, (1280, 900)),
-                     }}
-            while True:
-                emit(progress={**update, "pause": pause})
-                correction = controls.receive_control(blocking=True)
-                if correction.get("stop") is True:
-                    return False
-                try:
-                    if (correction["sample"], correction["region"]) != (next_sample - 1, rid):
-                        raise ValueError("This correction is for a different region or sample.")
-                    reference = {"box": correction["box"], "time": correction["time"]}
-                    trackers[rid] = tracking_reference(path, size, reference["box"], reference["time"])
-                except (KeyError, TypeError, ValueError, av.FFmpegError) as error:
-                    pause["error"] = str(error)
-                    continue
-                references[rid] = reference
-                paused.pop(0)
-                checkpoint()
-                break
-        return True
 
     stamps, duration, unit = timeline_data
     sample_index = round_frame(next_sample * interval)
@@ -464,12 +436,6 @@ def process(job, path, meta, next_sample, runtime, controls, timeline_data, prep
             trackers[rid] = tracking_reference(path, size, ref["box"], ref["time"])
             if rid in runtime.get("tracking", {}):
                 trackers[rid].restore(runtime["tracking"][rid])
-    if paused:
-        stamp = (stamps[round_frame((next_sample - 1) * interval)] - stamps[0]) * unit
-        with open_video(path) as (video, stream):
-            frame, _ = seek_frame(video, stream, float(stamp))
-            if not correct(frame_image(frame), stamp, update):
-                return checkpoint()
 
     started = monotonic()
     if desktop_reader.cache_info().currsize == 0:
@@ -499,9 +465,8 @@ def process(job, path, meta, next_sample, runtime, controls, timeline_data, prep
                     uncertain = located is None
                     box = tracker.box if uncertain else located
                     candidate, confidence, reason, raw = read_region(reader, image, box, cutoff)
-                    detected = raw is not None
                     if uncertain:
-                        candidate, confidence, reason, raw = None, None, "Tracking uncertain", None
+                        reason = "Tracking uncertain"
                     rows.append({
                         "region": rid, "candidate": candidate, "confidence": confidence,
                         **({"ocrText": raw} if raw != candidate else {}),
@@ -509,8 +474,6 @@ def process(job, path, meta, next_sample, runtime, controls, timeline_data, prep
                         "status": "pending" if reason else "accepted", "box": box,
                         "trackingUncertain": uncertain,
                     })
-                    if tracker and tracker.lost(stamp, not uncertain, detected) and next_sample + 1 < count:
-                        paused.append(rid)
                 source_stamp = f"{float(frame.pts * unit):.12f}".rstrip("0").rstrip(".")
                 current = {row["region"]: row for row in rows}
                 if recent and float(source_stamp) - recent[-1][0] <= 1:
@@ -529,19 +492,14 @@ def process(job, path, meta, next_sample, runtime, controls, timeline_data, prep
                         "box": row["box"], "uncertain": row["trackingUncertain"],
                     } for row in rows])
             now = monotonic()
-            if now - saved_at >= meta["checkpointMinutes"] * 60 or paused:
+            if now - saved_at >= meta["checkpointMinutes"] * 60:
                 checkpoint()
                 saved_at = now
-            if paused or now - updated >= .5 or decoded == len(stamps):
+            if now - updated >= .5 or decoded == len(stamps):
                 fraction = decoded / len(stamps)
                 update = {"count": next_sample, "total": count, "fraction": fraction,
                           "remaining": max(0, duration - float(stamp)) if fraction < 1 else 0,
                           "eta": (now - started) * (count - next_sample) / max(1, next_sample - first_sample)}
-                if paused:
-                    if not correct(image, stamp, update):
-                        return checkpoint()
-                    started += monotonic() - now
-                    saved_at = now = monotonic()
                 if sampled_preview:
                     shown, shown_time, overlays = sampled_preview
                     update.update(image=jpeg(shown, (960, 540)), time=float(shown_time), overlays=overlays)

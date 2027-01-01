@@ -1,7 +1,5 @@
 """Translation tracking for one reading region on upright source frames."""
 
-from fractions import Fraction
-
 import cv2
 import numpy as np
 
@@ -10,9 +8,6 @@ class RegionTracker:
     def __init__(self, image, box, reference_time):
         self.reference_box = self.box = tuple(box)
         self.reference_time = reference_time
-        self.acquired = False
-        self.first_blank = None
-        self.blank_samples = 0
         self.misses = 0
 
         left, top, right, bottom = box
@@ -68,28 +63,8 @@ class RegionTracker:
         return box
 
     def snapshot(self):
-        return {"box": self.box, "acquired": self.acquired, "misses": self.misses,
-                "firstBlank": str(self.first_blank) if self.first_blank is not None else None,
-                "blankSamples": self.blank_samples}
+        return {"box": self.box, "misses": self.misses}
 
     def restore(self, state):
         self.box = tuple(state["box"])
-        self.acquired = state["acquired"]
         self.misses = state["misses"]
-        self.first_blank = None if state["firstBlank"] is None else Fraction(state["firstBlank"])
-        self.blank_samples = state["blankSamples"]
-
-    def lost(self, stamp: Fraction, located: bool, text_detected: bool) -> bool:
-        # A later reference must not turn an empty lead-in into a pause.
-        if stamp < self.reference_time:
-            return False
-        if located:
-            self.acquired = True
-        if not self.acquired or text_detected:
-            self.first_blank = None
-            self.blank_samples = 0
-            return False
-        if self.first_blank is None:
-            self.first_blank = stamp
-        self.blank_samples += 1
-        return self.blank_samples >= 3 and stamp - self.first_blank >= 5
