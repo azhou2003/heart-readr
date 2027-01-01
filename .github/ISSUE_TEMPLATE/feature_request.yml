@@ -1,0 +1,48 @@
+name: Feature request
+description: Suggest an idea or improvement for HeartReadr.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What problem would this solve, or what would it improve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior or change you have in mind.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of HeartReadr does this relate to?
+      options:
+        - Video import
+        - Frame & regions
+        - Run settings / sampling
+        - Processing / tracking
+        - OCR / readings
+        - Review / corrections
+        - CSV export
+        - History
+        - Packaging / installer
+        - Website / docs
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any other approaches or workarounds you've thought about.
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Mockups, references, sample videos, or related issues.
