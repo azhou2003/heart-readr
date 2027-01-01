@@ -466,6 +466,8 @@ def process(job, path, meta, next_sample, runtime, controls, timeline_data, prep
                     box = tracker.box if uncertain else located
                     candidate, confidence, reason, raw = read_region(reader, image, box, cutoff)
                     if uncertain:
+                        uncertain = not tracker.confirm_last_box(reason is None)
+                    if uncertain:
                         reason = "Tracking uncertain"
                     rows.append({
                         "region": rid, "candidate": candidate, "confidence": confidence,

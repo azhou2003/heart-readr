@@ -4,6 +4,7 @@ import { reviewFrame, reviewReading, saveCsv, type Job, type Reading } from "./d
 import { Panel } from "./Panel";
 import { BlankFrame, Preview } from "./Preview";
 import { clock } from "./video";
+import { reviewRows, type ReviewScope } from "./reviewFilters";
 
 const numeric = /^-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$/;
 const rowKey = (row: Reading) => `${row.sample}:${row.region}`;
@@ -67,13 +68,12 @@ export function JobReview({ job, onChange, mode, onMode, onError, onNotice }: {
   onMode: (mode: "review" | "export") => void; onError: (text: string) => void; onNotice: (text: string) => void;
 }) {
   const [selected, setSelected] = useState("");
-  const [show, setShow] = useState<"pending" | "flagged" | "all">(job.kind === "csv" ? "all" : "pending");
+  const [show, setShow] = useState<ReviewScope>(job.kind === "csv" ? "all" : "pending");
+  const [flagType, setFlagType] = useState("");
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const names = new Map(job.regions.map(region => [region.id, region.name]));
-  const pending = job.rows.filter(row => row.status === "pending");
-  const flags = job.rows.filter(row => row.reason);
-  const visible = show === "all" ? job.rows : show === "flagged" ? flags : pending;
+  const { flags, pending, visible, options } = reviewRows(job.rows, show, flagType);
   const pages = Math.max(1, Math.ceil(visible.length / pageSize));
   const visiblePage = Math.min(page, pages - 1);
   const pageRows = visible.slice(visiblePage * pageSize, (visiblePage + 1) * pageSize);
@@ -86,9 +86,10 @@ export function JobReview({ job, onChange, mode, onMode, onError, onNotice }: {
       const decision = await reviewReading(job.id, row, value);
       onChange({ ...job, rows: job.rows.map(item => rowKey(item) === rowKey(row) ? { ...item, ...decision } : item) });
       if (show === "pending") {
-        const next = pending.indexOf(row) + 1 < pending.length ? pending.indexOf(row) + 1 : -1;
-        setSelected(next >= 0 ? rowKey(pending[next]) : "");
-        if (next > 0) setPage(Math.floor((next - 1) / pageSize));
+        const index = visible.indexOf(row);
+        const next = visible[index + 1];
+        setSelected(next ? rowKey(next) : "");
+        setPage(next ? Math.floor(index / pageSize) : 0);
       }
     } catch (error) { onError(String(error)); }
     finally { setBusy(false); }
@@ -123,7 +124,8 @@ export function JobReview({ job, onChange, mode, onMode, onError, onNotice }: {
       </Panel> : current ? <Evidence key={`${rowKey(current)}:${current.status}:${current.value}`} job={job} row={current}
         name={names.get(current.region) ?? "Region"} busy={busy} onDecision={value => decide(current, value)} />
         : <Panel title={show === "pending" ? "No pending readings" : "No readings in this view"}
-          subtitle="Use All readings to edit readings or switch to Export when you are done." />}
+          subtitle={show !== "all" && flagType ? "Choose another flag type or select All types."
+            : "Use All readings to edit readings or switch to Export when you are done."} />}
     </div>
     <aside className="studio-inspector">
       <div className="inspector-head"><span className="eyebrow">Review &amp; export</span>
@@ -135,10 +137,18 @@ export function JobReview({ job, onChange, mode, onMode, onError, onNotice }: {
       </div>
       <Panel title="Readings" subtitle={flags.length ? `${pending.length} remaining · ${flags.length - pending.length} resolved` : "No flagged readings."}>
         <label className="field review-filter">Show
-          <select value={show} onChange={event => { setShow(event.target.value as typeof show); setPage(0); setSelected(""); onMode("review"); }}>
+          <select disabled={busy} value={show} onChange={event => { setShow(event.target.value as typeof show); setPage(0); setSelected(""); onMode("review"); }}>
             <option value="pending">Pending flags</option><option value="flagged">All flagged readings</option><option value="all">All readings</option>
           </select>
         </label>
+        {show !== "all" && flags.length > 0 && <label className="field review-filter">Flag type
+          <select disabled={busy} value={flagType} onChange={event => {
+            setFlagType(event.target.value); setPage(0); setSelected(""); onMode("review");
+          }}>
+            {options.map(({ value, label, count }) =>
+              <option key={value} value={value}>{label} ({count})</option>)}
+          </select>
+        </label>}
         <div className="flag-list">
           {pageRows.map(row => <button key={rowKey(row)} className="flag-row" disabled={busy}
             aria-pressed={mode === "review" && current === row}

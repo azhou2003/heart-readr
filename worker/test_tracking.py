@@ -19,6 +19,44 @@ def display_frame(x, y, value):
 
 
 class TrackingTests(unittest.TestCase):
+    def test_recovers_after_skipped_reference_and_checkpoint(self):
+        image, box = display_frame(60, 50, "123")
+        hidden, _ = display_frame(0, 0, None)
+        tracker = RegionTracker(image, box, Fraction(2))
+        for stamp in (0, 1, 3):
+            self.assertIsNone(tracker.locate(hidden, Fraction(stamp)))
+            self.assertFalse(tracker.confirm_last_box(True))
+        resumed = RegionTracker(image, box, Fraction(2))
+        resumed.restore(tracker.snapshot())
+        self.assertIsNone(resumed.locate(hidden, Fraction(4)))
+        self.assertTrue(resumed.confirm_last_box(True))
+        self.assertEqual(resumed.misses, 0)
+
+    def test_competing_displays_cannot_be_confirmed_by_ocr(self):
+        image, box = display_frame(30, 50, "123")
+        tracker = RegionTracker(image, box, Fraction(0))
+        tracker.locate(image, Fraction(0))
+        other, _ = display_frame(30, 50, "456")
+        pair = Image.new("RGB", (420, 180))
+        pair.paste(image, (0, 0))
+        pair.paste(other, (210, 0))
+        tracker.misses = 4
+        for stamp in (1, 2):
+            self.assertIsNone(tracker.locate(pair, Fraction(stamp)))
+            self.assertTrue(tracker.ambiguous)
+            self.assertFalse(tracker.confirm_last_box(True))
+
+    def test_finds_detail_beyond_plain_margin_when_digits_change(self):
+        image = Image.new("L", (320, 180))
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((85, 40, 220, 135), outline=255, width=3)
+        box = (120, 70, 180, 105)
+        draw.rectangle((125, 75, 130, 100), fill=255)
+        tracker = RegionTracker(image, box, Fraction(0))
+        draw.rectangle(box, fill=0)
+        draw.ellipse((140, 75, 165, 100), fill=255)
+        self.assertEqual(tracker.locate(image, Fraction(1)), box)
+
     def test_matches_translated_display_with_changed_digits_and_reacquires(self):
         image, box = display_frame(60, 50, "123")
         tracker = RegionTracker(image, box, Fraction(2))
