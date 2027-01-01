@@ -1,0 +1,91 @@
+name: Bug report
+description: Report something that isn't working in HeartReadr.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue. Include as much detail as you can so it can be reproduced.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What went wrong?
+      placeholder: A short description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can the bug be triggered?
+      placeholder: |
+        1. Open ...
+        2. Select ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should have happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of HeartReadr is affected?
+      options:
+        - Video import
+        - Frame & regions
+        - Run settings / sampling
+        - Processing / tracking
+        - OCR / readings
+        - Review / corrections
+        - CSV export
+        - History
+        - Packaging / installer
+        - Website
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      description: Where did you see the problem?
+      options:
+        - macOS (Apple silicon)
+        - Windows (x64)
+        - Website
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: HeartReadr version or commit
+      placeholder: v1.0.2, latest main, ...
+    validations:
+      required: true
+  - type: textarea
+    id: media
+    attributes:
+      label: Video details
+      description: Format, codec, frame rate, resolution, and display type, if relevant. Please don't attach private footage.
+      placeholder: MOV, H.264, 29.97 fps, 1920 x 1080, ...
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Screenshots, logs, error messages, or anything else useful.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I reproduced this on the latest main branch or release build.
+        - label: I ran `npm test` and `python -m unittest discover -s worker` (if applicable).
