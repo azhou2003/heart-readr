@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { ArrowLeft, BookOpen, BoxSelect, Download, FileVideo, FolderOpen, Github, History, Pencil, Play, Plus, ScanLine, SlidersHorizontal, Trash2, Video as VideoIcon } from "lucide-react";
 import { BlankFrame, Preview, SourcePreview } from "./Preview";
 import { chooseVideo, deleteJob, documentationUrl, importCsv, inspectVideo, listJobs, loadJob, native, ocrModel, openAppFolder,
-  openDocumentation, openRepository, processVideo, repositoryUrl, respondToRun, seek, type Frame, type ImportProgress, type Job, type JobSummary, type Preset, type Progress,
+  openDocumentation, openRepository, processVideo, repositoryUrl, stopRun, seek, type Frame, type ImportProgress, type Job, type JobSummary, type Preset, type Progress,
   type Region, type Settings, type Video } from "./desktop";
 import { JobReview } from "./review";
 import { Panel } from "./Panel";
@@ -40,8 +40,6 @@ function App() {
   const [tracking, setTracking] = useState(false);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [samplePreview, setSamplePreview] = useState<Progress | null>(null);
-  const [correction, setCorrection] = useState<{ box: Box; time: number } | null>(null);
-  const [sendingCorrection, setSendingCorrection] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [readyToStop, setReadyToStop] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
@@ -54,8 +52,6 @@ function App() {
 
   const setup = screen === "regions" || screen === "sampling";
   const reviewing = screen === "review" || screen === "export";
-  const pause = screen === "processing" ? progress?.pause : undefined;
-  const canSeek = setup || !!pause;
   const interval = Number(intervalText);
   const validInterval = Number.isSafeInteger(interval) && interval >= 1;
   const samples = video && (!customInterval || validInterval)
@@ -67,7 +63,7 @@ function App() {
   const overlays = regions.map((region, index) => ({ ...region, color: colors[index % colors.length] }));
 
   useEffect(() => {
-    if (!video || !canSeek) return;
+    if (!video || !setup) return;
     if (frame?.time === position) {
       setSeeking(false);
       return;
@@ -81,16 +77,7 @@ function App() {
       );
     }, 100);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [video, position, canSeek]);
-
-  useEffect(() => {
-    if (!pause) return;
-    setFrame(pause.frame);
-    setPosition(pause.frame.time);
-    setSeeking(false);
-    setCorrection(null);
-    setDrawing(pause.region);
-  }, [pause?.sample, pause?.region]);
+  }, [video, position, setup]);
 
   function showVideo(next: Video) {
     setVideo(next);
@@ -207,9 +194,7 @@ function App() {
       return;
     }
     setError("");
-    if (pause) {
-      setCorrection({ box, time: frame.time });
-    } else if (drawing === "new") {
+    if (drawing === "new") {
       let number = nextRegion;
       while (usedNames.includes(`region ${number}`)) number++;
       setRegions([...regions, { id: String(nextRegion), name: `Region ${number}`, box, referenceTime: frame.time }]);
@@ -224,8 +209,6 @@ function App() {
     setError("");
     setNotice("");
     setDrawing(null);
-    setCorrection(null);
-    setSendingCorrection(false);
     setReadyToStop(false);
     setStopping(false);
     setSamplePreview(null);
@@ -235,7 +218,6 @@ function App() {
       const result = await processVideo(request, update => {
         setReadyToStop(true);
         setProgress(update);
-        setSendingCorrection(false);
         if (update.image) setSamplePreview(update);
       });
       if ("rows" in result && result.complete) {
@@ -276,23 +258,20 @@ function App() {
     finally { setBusy(false); }
   }
 
-  async function control(stop: boolean) {
-    if (stop) setStopping(true);
-    else setSendingCorrection(true);
+  async function saveAndStop() {
+    setStopping(true);
     setError("");
     try {
-      if (stop) await respondToRun({ stop: true });
-      else if (pause && correction) await respondToRun({ sample: pause.sample, region: pause.region, ...correction });
+      await stopRun();
     } catch (issue) {
       setError(String(issue));
       setStopping(false);
-      setSendingCorrection(false);
     }
   }
 
   const stopFooter = <div className="inspector-footer inspector-actions">
-    <button className="button secondary" disabled={!readyToStop || stopping || sendingCorrection}
-      onClick={() => control(true)}>{stopping ? "Saving checkpoint…" : "Save and stop"}</button>
+    <button className="button secondary" disabled={!readyToStop || stopping}
+      onClick={saveAndStop}>{stopping ? "Saving checkpoint…" : "Save and stop"}</button>
   </div>;
   const title = screen === "history" ? "Run history" : reviewing ? job?.name : video?.name;
 
@@ -393,12 +372,6 @@ function App() {
                  position={position} seeking={seeking} onSeek={scrub} drawing={!!drawing && !busy} onDraw={selectBox}
                  onPlaybackFrame={showPlaybackFrame} onError={setError} busy={busy}
                  timelineNote="Processing starts at the first frame" />
-               : pause && frame ? <SourcePreview key={`pause:${video.path}`} video={video} frame={frame} name={pause.name}
-                 box={correction?.time === frame.time ? correction.box : frame.time === pause.frame.time ? pause.box : null}
-                 uncertain={correction?.time !== frame.time} position={position} seeking={seeking} onSeek={scrub}
-                 drawing={!!drawing && !sendingCorrection && !stopping}
-                 onPlaybackFrame={showPlaybackFrame} onError={setError} busy={sendingCorrection || stopping}
-                onDraw={selectBox} />
               : <section className="studio-player">
                 <div className="deck-caption"><span><VideoIcon /> Sampled frame preview</span>
                   {samplePreview?.time != null && <span>{clock(samplePreview.time)}</span>}</div>
@@ -409,7 +382,7 @@ function App() {
           </div>
           <aside className="studio-inspector">
             <div className="inspector-head"><span className="eyebrow">{setup ? "Inspector" : "Processing"}</span>
-              {video && <span className={`tag${pause ? " warn" : ""}`}>{setup ? "Draft" : pause ? "Paused" : "Running"}</span>}
+              {video && <span className="tag">{setup ? "Draft" : "Running"}</span>}
             </div>
             {!video ? <Panel title="Choose a video" subtitle={native ? "Open a local MP4 or MOV video encoded with H.264 or HEVC (H.265)." : "Open the Tauri window to use local video and OCR."} />
               : setup ? <>
@@ -460,15 +433,7 @@ function App() {
                   <button className="button primary" disabled={!regions.length || !namesValid || !samples || seeking || busy || !!drawing} onClick={start}><Play /> Run OCR</button>
                 </div>
               </> : <>
-                {pause ? <Panel title={`Reselect ${pause.name}`} subtitle={`Tracking was lost at ${clock(pause.frame.time)}. Scrub to a clear frame and draw the box again.`}>
-                  {pause.error && <p className="notice error" role="alert">{pause.error}</p>}
-                  {correction && <p className="subtitle">New reference: {clock(correction.time)}</p>}
-                  <div className="actions">
-                    <button className="button secondary" disabled={sendingCorrection || seeking || stopping}
-                      onClick={() => setDrawing(drawing ? null : pause.region)}>{drawing ? "Cancel drawing" : "Redraw region"}</button>
-                    <button className="button primary" disabled={!correction || sendingCorrection || seeking || stopping} onClick={() => control(false)}><Play /> Resume OCR</button>
-                  </div>
-                </Panel> : <Panel title={progress?.loadingModel ? "Loading OCR model" : progress?.count ? "Reading sampled frames" : "Preparing OCR"}
+                <Panel title={progress?.loadingModel ? "Loading OCR model" : progress?.count ? "Reading sampled frames" : "Preparing OCR"}
                   subtitle={progress?.loadingModel ? `${ocrModel.name} · First use may download model files.` : progress ? ocrModel.name : "Checking source and job settings…"}>
                   <div className="progress-count"><strong>{Math.floor((progress?.fraction ?? 0) * 100)}%</strong>
                     {progress && <small>{progress.count.toLocaleString()} / {progress.total.toLocaleString()} samples</small>}</div>
@@ -479,7 +444,7 @@ function App() {
                     <div><dt>Video time left</dt>
                       <dd>{progress ? clock(Math.ceil(progress.remaining)).split(".")[0] : "—"}</dd></div>
                   </dl>
-                </Panel>}
+                </Panel>
                 {stopFooter}
               </>}
           </aside>

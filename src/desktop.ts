@@ -21,10 +21,9 @@ export type Settings = {
   size: [number, number]; preset: Preset;
   checkpointMinutes: number; showPreview: boolean;
 } & ({ rate: number } | { interval: number });
-export type TrackingPause = { sample: number; region: string; name: string; box: Box; frame: Frame; error?: string };
 export type Progress = {
   count: number; total: number; fraction: number; remaining: number; eta: number | null;
-  time?: number; image?: string; overlays?: Overlay[]; pause?: TrackingPause; loadingModel?: boolean;
+  time?: number; image?: string; overlays?: Overlay[]; loadingModel?: boolean;
 };
 export type Reading = {
   sample: number; region: string; time: number; candidate: string | null; ocrText?: string; confidence: number | null;
@@ -85,8 +84,8 @@ export function processVideo(request: Settings | { id: string; path: string }, o
   return invoke<Job | JobSummary>("run_ocr", { request, onProgress });
 }
 
-export function respondToRun(correction: { sample: number; region: string; box: Box; time: number } | { stop: true }) {
-  return invoke<void>("correct_region", { correction });
+export function stopRun() {
+  return invoke<void>("stop_run");
 }
 
 function jobAction<T>(action: string, request: object = {}) {

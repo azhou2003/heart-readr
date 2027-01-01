@@ -14,6 +14,34 @@ from worker.test_worker import encode
 
 
 class ProcessingTests(unittest.TestCase):
+    def test_long_tracking_loss_keeps_reading_last_box_without_pausing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "tracked.mp4"
+            encode(source, rate=1)
+            box = [10, 0, 70, 50]
+            request = {
+                "root": directory, "path": str(source), "size": [320, 180], "interval": 1,
+                "preset": "standard", "checkpointMinutes": 15, "showPreview": False,
+                "regions": [{"id": "1", "name": "Pulse", "box": box, "referenceTime": 0}],
+            }
+            strong = ("82", 1.0, None, "82")
+            blank = (None, None, "No reading", None)
+            with (patch("worker.main.emit") as emit, patch.object(ocr, "desktop_reader"),
+                  patch("worker.main.tracking_reference") as reference,
+                  patch.object(ocr, "read_region", side_effect=[strong] + [blank] * 6 + [strong]) as read):
+                tracker = reference.return_value
+                tracker.box = box
+                tracker.snapshot.return_value = {"box": box, "misses": 7}
+                tracker.locate.side_effect = [box] + [None] * 7
+                result = run(request, SimpleNamespace(stop_requested=lambda: False))
+            self.assertEqual([call.args[2] for call in read.call_args_list], [box] * 8)
+            self.assertFalse(any("pause" in call.kwargs["progress"] for call in emit.call_args_list))
+            self.assertEqual(result["pending"], 7)
+            last = result["rows"][-1]
+            self.assertEqual(last["reason"], "Tracking uncertain")
+            self.assertEqual(last["candidate"], "82")
+            self.assertIsNone(last["value"])
+
     def test_standard_confidence_boundary(self):
         image = Image.new("L", (64, 64))
         for preset, score, expected in [

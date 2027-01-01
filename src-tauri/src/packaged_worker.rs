@@ -45,7 +45,7 @@ async fn missing(crlf: bool) {
                     .ok_or("unexpected EOF")?;
                 serde_json::from_str(&line).map_err(|e| e.to_string())?
             } else {
-                worker.request(message, None, None).await?
+                worker.request(message, None).await?
             };
             println!("{label} {:?}: {reply}", start.elapsed());
             replies.push((reply, root.is_dir()));
@@ -96,13 +96,8 @@ async fn real_ocr() {
     });
     let mut worker = Worker::spawn(true).unwrap();
     println!("OCR PID {:?}", worker.child.id());
-    let control = Mutex::new(RunControl {
-        input: Some(worker.input.clone()),
-        token: 1,
-        ..RunControl::default()
-    });
     let check = async {
-        let run = worker.request(request, Some(&progress), Some(&control));
+        let run = worker.request(request, Some(&progress));
         tokio::pin!(run);
         let first = tokio::select! {
             biased;
